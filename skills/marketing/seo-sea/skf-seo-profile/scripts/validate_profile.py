@@ -23,7 +23,8 @@ TRACKERS = {"github-issues", "jira", "google-sheets"}
 PUBLISH = {"repo", "cms", "markdown"}
 CMS_TYPES = {"wordpress", "drupal", "contentful", "strapi", "webflow", "ghost", "custom"}
 DIGESTS = {"weekly", "every-pass", "none"}
-FEATURES = {"audit", "watch", "pass", "blog", "fix"}
+FEATURES = {"audit", "watch", "pass", "blog", "fix", "geo"}
+GEO_ENGINES = {"gemini", "openai", "anthropic"}
 SUMMARIES = {"monthly", "none"}
 
 errors = []
@@ -230,6 +231,31 @@ def check(profile):
         pending = get(profile, "content.maxPending")
         if pending is not None and (not isinstance(pending, int) or pending < 1):
             error("content.maxPending", "at least 1")
+
+    # AI search fan-out (optional)
+    geo = get(profile, "geo")
+    if geo is not None:
+        if not isinstance(geo, dict):
+            error("geo", "expected an object")
+        else:
+            engines = geo.get("engines")
+            if engines is not None and (not isinstance(engines, list) or not engines
+                                        or any(e not in GEO_ENGINES for e in engines)):
+                error("geo.engines", f"a non-empty list among {', '.join(sorted(GEO_ENGINES))}")
+            for field, low, high in (("runsPerPrompt", 1, 5), ("prompts", 5, 60)):
+                value = geo.get(field)
+                if value is not None and (not isinstance(value, int) or isinstance(value, bool)
+                                          or not low <= value <= high):
+                    error(f"geo.{field}", f"between {low} and {high}")
+            models = geo.get("models")
+            if models is not None and (not isinstance(models, dict) or any(k not in GEO_ENGINES for k in models)):
+                error("geo.models", f"an object keyed by {', '.join(sorted(GEO_ENGINES))}")
+            last = geo.get("lastRun")
+            if last is not None and not (isinstance(last, str) and re.match(r"^\d{4}-\d{2}-\d{2}$", last)):
+                error("geo.lastRun", "a date, YYYY-MM-DD")
+            if isinstance(models, dict) and any(isinstance(v, str) and re.match(r"^(sk-|AIza)", v)
+                                                for v in models.values()):
+                error("geo.models", "looks like an API key: keys go in environment variables, never here")
 
     # Notification
     channel = need(profile, "notify.channel", str, CHANNELS)

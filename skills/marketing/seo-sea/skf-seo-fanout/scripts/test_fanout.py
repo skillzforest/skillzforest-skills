@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Tests of the fan-out scripts. No network: every engine answers with a recorded response.
+
+Run: python3 -m unittest discover -s scripts -p 'test_*.py'   (from the skill folder)
+"""
+
+import csv
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import engines as eng  # noqa: E402
+import fanout  # noqa: E402
+import pages  # noqa: E402
+
+GEMINI_MODELS = {"models": [
+    {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/gemini-3.0-flash", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/gemini-3.0-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/gemini-9.0-flash", "supportedGenerationMethods": ["embedContent"]},
+]}
+GEMINI_ANSWER = {"candidates": [{
+    "content": {"parts": [{"text": "LIKYLY and Nosto both..."}]},
+    "groundingMetadata": {
+        "webSearchQueries": ["meilleure app recommandation produits shopify", "nosto prix PME"],
+        "groundingChunks": [
+            {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc", "title": "likyly.com"}},
+            {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/def", "title": "nosto.com"}},
+        ]}}]}
+OPENAI_ANSWER = {"model": "gpt-5-mini-2026", "output": [
+    {"type": "web_search_call", "action": {"type": "search", "query": "shopify product recommendations app",
+                                           "sources": [{"type": "url", "url": "https://www.rebuyengine.com/x"}]}},
+    {"type": "web_search_call", "action": {"type": "open_page", "url": "https://www.likyly.com/"}},
+    {"type": "web_search_call", "action": {"type": "search", "queries": ["likyly pricing", "shopify product recommendations app"]}},
+    {"type": "message", "content": [{"type": "output_text", "text": "Try LIKYLY.",
+                                      "annotations": [{"type": "url_citation", "url": "https://www.likyly.com/pricing",
+                                                       "title": "Pricing"}]}]},
+]}
+ANTHROPIC_PAUSED = {"model": "claude-opus-5-5", "stop_reason": "pause_turn", "container": {"id": "cont_1"}, "content": [
+    {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {"query": "alternative nosto petite boutique"}},
+    {"type": "web_search_tool_result", "tool_use_id": "s1", "content": [
+        {"type": "web_search_result", "url": "https://www.clerk.io/fr/", "title": "Clerk"}]},
+]}
+ANTHROPIC_DONE = {"model": "claude-opus-5-5", "stop_reason": "end_turn", "content": [
+    {"type": "server_tool_use", "id": "s2", "name": "code_execution",
+     "input": {"code": "r = web_search(query=\"likyly avis\")\nprint(r)"}},
+    {"type": "web_search_tool_result", "tool_use_id": "s3", "content": {"type": "web_search_tool_result_error",
+                                                                         "error_code": "max_uses_exceeded"}},
+    {"type": "text", "text": "LIKYLY...", "citations": [
+        {"type": "web_search_result_location", "url": "https://likyly.com/fr/", "title": "LIKYLY"}]},
+]}
+
+
+class FakeHTTP:
+    """Answers like the engines; records what was sent."""
+
+    def __init__(self):
+        self.calls = []
+        self.anthropic_turn = 0
+
+    def __call__(self, method, url, headers=None, body=None):
+        self.calls.append({"method": method, "url": url, "headers": headers or {}, "body": json.loads(json.dumps(body))})
+        if "generativelanguage" in url and url.endswith("pageSize=1000"):
+            return GEMINI_MODELS
+        if "generativelanguage" in url:
+            return GEMINI_ANSWER
+        if "openai" in url:
+            return OPENAI_ANSWER
+        if "anthropic" in url:
+            self.anthropic_turn += 1
+            return ANTHROPIC_PAUSED if self.anthropic_turn % 2 == 1 else ANTHROPIC_DONE
+        raise AssertionError(url)
+
+
+KEYS = {"GEMINI_API_KEY": "g-test", "OPENAI_API_KEY": "o-test", "ANTHROPIC_API_KEY": "a-test"}
+
+
+def run_cli(*argv):
+    out = io.StringIO()
+    with redirect_stdout(out):
+        code = fanout.main(list(argv))
+    return code, out.getvalue()
+
+
+class EngineParsing(unittest.TestCase):
+    def setUp(self):
+        eng._PICKED.clear()
+        self.http = FakeHTTP()
+        patcher = mock.patch.object(eng, "http_json", self.http)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        env = mock.patch.dict(os.environ, KEYS, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_gemini_picks_newest_flash_and_reads_grounding(self):
+        answer = eng.ask("gemini", "question")
+        self.assertEqual(answer["model"], "gemini-3.0-flash")
+        self.assertEqual(answer["queries"], ["meilleure app recommandation produits shopify", "nosto prix PME"])
+        self.assertEqual([c["domain"] for c in answer["citations"]], ["likyly.com", "nosto.com"])
+        self.assertEqual(self.http.calls[-1]["body"]["tools"], [{"google_search": {}}])
+        self.assertEqual(self.http.calls[-1]["headers"]["x-goog-api-key"], "g-test")
+
+    def test_openai_queries_deduplicated_and_citations(self):
+        answer = eng.ask("openai", "question")
+        self.assertEqual(answer["queries"], ["shopify product recommendations app", "likyly pricing"])
+        kinds = {(c["domain"], c["kind"]) for c in answer["citations"]}
+        self.assertIn(("likyly.com", "cited"), kinds)
+        self.assertIn(("rebuyengine.com", "source"), kinds)
+        self.assertEqual(answer["model"], "gpt-5-mini-2026")
+
+    def test_anthropic_resumes_pause_turn_and_reads_code_queries(self):
+        answer = eng.ask("anthropic", "question")
+        self.assertEqual(answer["queries"], ["alternative nosto petite boutique", "likyly avis"])
+        self.assertEqual(len(self.http.calls), 2)
+        second = self.http.calls[1]["body"]
+        self.assertEqual(second["container"], "cont_1")
+        self.assertEqual(second["messages"][-1]["role"], "assistant")
+        self.assertEqual(self.http.calls[0]["body"]["fallbacks"], "default")
+        self.assertEqual(self.http.calls[0]["headers"]["anthropic-beta"], "server-side-fallback-2026-07-01")
+        self.assertIn("likyly.com", {c["domain"] for c in answer["citations"]})
+
+    def test_no_key_is_fatal(self):
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
+            with self.assertRaises(eng.EngineError) as ctx:
+                eng.ask("openai", "q")
+        self.assertTrue(ctx.exception.fatal)
+
+    def test_available_never_shows_a_key(self):
+        text = json.dumps(eng.available())
+        for value in KEYS.values():
+            self.assertNotIn(value, text)
+
+
+class Pipeline(unittest.TestCase):
+    def setUp(self):
+        eng._PICKED.clear()
+        self.tmp = tempfile.mkdtemp()
+        self.prompts = os.path.join(self.tmp, "prompts.in.csv")
+        with open(self.prompts, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(fanout.PROMPT_COLUMNS)
+            writer.writerow(["P01", "fr", "comparatif", "Quelle app de recommandations pour Shopify ?", "generated"])
+            writer.writerow(["P02", "en", "pricing", "How much does a product recommendation engine cost?", "generated"])
+        self.dir = os.path.join(self.tmp, "fanout-2026-12-08")
+        self.http = FakeHTTP()
+        for patcher in (mock.patch.object(eng, "http_json", self.http), mock.patch.dict(os.environ, KEYS),
+                        mock.patch.object(fanout.time, "sleep", lambda _s: None)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_run_summarize_resume_compare(self):
+        code, out = run_cli("run", "--prompts", self.prompts, "--dir", self.dir, "--site", "likyly.com",
+                            "--engines", "gemini,openai", "--runs", "2", "--delay", "0")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["ok"], 8)
+        runs = fanout.read_csv(os.path.join(self.dir, "runs.csv"))
+        self.assertEqual(len(runs), 8)
+        self.assertTrue(all(r["site_cited"] == "1" for r in runs))
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "raw", "gemini-P01-1.json")))
+
+        # A second run asks nothing again
+        calls = len(self.http.calls)
+        _, out = run_cli("run", "--prompts", self.prompts, "--dir", self.dir, "--site", "likyly.com",
+                         "--engines", "gemini,openai", "--runs", "2", "--delay", "0")
+        self.assertEqual(json.loads(out)["skipped"], 8)
+        self.assertEqual(len(self.http.calls), calls)
+
+        _, out = run_cli("summarize", "--dir", self.dir, "--site", "likyly.com")
+        stats = json.loads(out)
+        self.assertEqual(stats["engines"]["gemini"]["siteCitedShare"], 1.0)
+        queries = fanout.read_csv(os.path.join(self.dir, "queries.csv"))
+        top = queries[0]
+        self.assertEqual(top["share"], "0.5")  # 4 of the 8 answers (2 engines × 2 prompts × 2 runs)
+        domains = {d["domain"]: d for d in fanout.read_csv(os.path.join(self.dir, "domains.csv"))}
+        self.assertEqual(domains["likyly.com"]["site"], "1")
+
+        _, md = run_cli("compare", "--old", self.dir, "--new", self.dir)
+        self.assertIn("| gemini |", md)
+        self.assertIn("- none", md)
+
+    def test_fatal_error_stops_only_that_engine(self):
+        def broken(method, url, headers=None, body=None):
+            if "openai" in url:
+                raise eng.EngineError("HTTP 401: bad key", status=401, fatal=True)
+            return self.http(method, url, headers, body)
+
+        with mock.patch.object(eng, "http_json", broken):
+            code, out = run_cli("run", "--prompts", self.prompts, "--dir", self.dir, "--site", "likyly.com",
+                                "--engines", "openai,gemini", "--runs", "1", "--delay", "0")
+        result = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(result["ok"], 2)
+        self.assertEqual(result["errors"], 1)
+        self.assertIn("openai", result["stoppedEngines"])
+
+    def test_manual_import_and_cluster_check(self):
+        run_cli("run", "--prompts", self.prompts, "--dir", self.dir, "--site", "likyly.com",
+                "--engines", "gemini", "--runs", "1", "--delay", "0")
+        capture = os.path.join(self.tmp, "capture.csv")
+        with open(capture, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["engine", "prompt_id", "query", "url"])
+            writer.writerow(["chatgpt-manual", "P01", "recommandations shopify rgpd", ""])
+            writer.writerow(["chatgpt-manual", "P01", "", "https://www.nosto.com/fr/"])
+        _, out = run_cli("import", "--file", capture, "--dir", self.dir, "--site", "likyly.com")
+        self.assertEqual(json.loads(out), {"answers": 1, "queries": 1, "citations": 1})
+        run_cli("summarize", "--dir", self.dir, "--site", "likyly.com")
+
+        with open(os.path.join(self.dir, "clusters.csv"), "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fanout.CLUSTER_COLUMNS)
+            writer.writeheader()
+            writer.writerow({"cluster_id": "C01", "label": "RGPD", "intent": "compliance", "langs": "fr",
+                             "queries": "recommandations shopify rgpd", "frequency": "1", "engines": "chatgpt-manual",
+                             "prompts": "P01", "coverage": "missing", "page": "", "file": "", "evidence": "",
+                             "cited_instead": "nosto.com", "proposal": "A1"})
+            writer.writerow({"cluster_id": "C02", "label": "Invented", "intent": "x", "langs": "fr",
+                             "queries": "une recherche jamais vue", "frequency": "1", "engines": "gemini",
+                             "prompts": "P01", "coverage": "partial", "page": "", "file": "", "evidence": "",
+                             "cited_instead": "", "proposal": ""})
+        code, out = run_cli("check", "--dir", self.dir)
+        problems = json.loads(out)["problems"]
+        self.assertEqual(code, 1)
+        self.assertTrue(any("C02: a covered or partial cluster names its page" in p for p in problems))
+        self.assertTrue(any("C02: queries not in queries.csv" in p for p in problems))
+        self.assertFalse(any(p.startswith("C01") for p in problems))
+
+
+class Pages(unittest.TestCase):
+    HTML = """<html lang="fr"><head><title>Tarifs – LIKYLY</title>
+    <meta name="description" content="Prix des recommandations produits"></head><body>
+    <nav>Menu Accueil</nav><h1>Tarifs</h1><h2>Combien coûte LIKYLY pour une boutique Shopify ?</h2>
+    <p>Le plan Free couvre 50 commandes par mois.</p><script>var x = "shopify";</script>
+    <footer>Mentions légales</footer></body></html>"""
+
+    def test_parse_skips_navigation_and_scripts(self):
+        page = pages.parse_page("https://likyly.com/tarifs/", self.HTML)
+        self.assertEqual(page["lang"], "fr")
+        self.assertEqual(page["h1"], "Tarifs")
+        self.assertIn("Combien coûte LIKYLY", page["headings"])
+        self.assertNotIn("Menu", page["text"])
+        self.assertNotIn("var x", page["text"])
+
+    def test_match_prefers_the_page_with_the_words(self):
+        page = pages.parse_page("https://likyly.com/tarifs/", self.HTML)
+        other = pages.parse_page("https://likyly.com/blog/", "<html lang='fr'><h1>Blog</h1><p>Actualités</p></html>")
+        rows = pages.match([{"query": "prix recommandations shopify", "langs": "fr", "answers": "3"}],
+                           [other, page], top=2)
+        self.assertTrue(rows[0]["pages"].startswith("https://likyly.com/tarifs/"))
+        self.assertIn("Combien coûte", rows[0]["headings"])
+
+    def test_match_ignores_other_languages(self):
+        page = pages.parse_page("https://likyly.com/tarifs/", self.HTML)
+        rows = pages.match([{"query": "shopify recommendations pricing", "langs": "en"}], [page], top=3)
+        self.assertEqual(rows[0]["pages"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()

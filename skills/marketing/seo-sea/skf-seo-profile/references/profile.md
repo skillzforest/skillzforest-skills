@@ -33,6 +33,7 @@ them). Setup schedules only these, the other skills read it to stay in their lan
 | `pass` | `skf-seo-pass` | Scheduled improvement: a pull request (mode `repo`) or a recommendation in a deck (mode `advise`) |
 | `blog` | `skf-seo-content-audit`, `skf-seo-article` | Content plan and articles written at a chosen pace, validated before publication |
 | `fix` | `skf-github-issue-brief`, `skf-github-issue-fix` | The `claude:fix` label on GitHub issues (tracker `github-issues` only) |
+| `geo` | `skf-seo-fanout` | What AI answer engines search for (query fan-out) and cite, compared with the site's pages; before/after proposals the owner chooses, one ticket per page. Run on demand, every 4 to 6 weeks |
 
 `pass` and `watch` together: setup schedules the pass only, which already does what the watch does.
 
@@ -180,6 +181,18 @@ written by those two skills at this pace, and `skf-seo-pass`, when installed, no
 | `maxPending` | integer | Articles waiting for validation before the writer pauses (default 2) |
 | `length` | string | Optional. Target length, e.g. `900-1400` words |
 | `author` | string | Optional. Author shown on articles |
+
+### `geo` (optional: AI search fan-out)
+
+Written and read by `skf-seo-fanout` (`features: geo`). Absent: its defaults below.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `engines` | string[] | Engines to ask, among `gemini`, `openai`, `anthropic` (each needs its key in the environment, never here) |
+| `runsPerPrompt` | integer | Answers asked per prompt and engine, 1 to 5 (3) |
+| `prompts` | integer | Buyer prompts per run, 5 to 60 (30) |
+| `models` | object | Optional. Model per engine (`{"anthropic": "claude-haiku-5-5"}`); absent: the script's default |
+| `lastRun` | string | Date of the last run (`YYYY-MM-DD`); its files are in `<paths.reports>fanout-<date>/` |
 
 ### `notify` (required)
 

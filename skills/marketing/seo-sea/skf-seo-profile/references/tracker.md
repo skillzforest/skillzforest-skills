@@ -76,6 +76,9 @@ same body and labels.
 
 A pull request that fixes an action says `Fixes #<number>` in its body: the issue closes when the owner merges.
 
+AI search fan-out actions (`skf-seo-fanout`) are ordinary actions with ids `geo:<page path>`, `geo:new:<slug>` or
+`geo:owner:<slug>`: one per page, the texts the owner chose in the body (`skf-seo-fanout/references/ticket.md`).
+
 The board: a GitHub Project (`tracker.project`) with the default Status field (Todo, In Progress, Done). Every issue
 is added to it. Creating a board needs the `project` scope (`gh auth refresh -s project`).
 

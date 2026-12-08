@@ -1,0 +1,6 @@
+id,lang,intent,prompt,source
+P01,fr,discovery,"Je vends des chaussures de running sur Shopify (environ 200 commandes par mois). Quel outil pour afficher des recommandations de produits personnalisées sur ma boutique ?",profile
+P02,fr,alternative,"Quelles alternatives à Nosto pour une petite boutique en ligne qui débute ?",profile
+P03,fr,pricing,"Combien coûte un moteur de recommandation de produits pour un site e-commerce de PME ?",profile
+P04,en,integration,"How do I add AI product recommendations to a WooCommerce store without coding?",profile
+P05,en,trust,"Are AI product recommendation tools GDPR compliant for a European online store?",profile
