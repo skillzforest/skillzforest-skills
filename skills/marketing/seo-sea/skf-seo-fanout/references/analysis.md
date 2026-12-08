@@ -48,6 +48,10 @@ For each `partial` or `missing` cluster worth acting on:
   the cluster belongs to over creating one; create a page only when the need is distinct and frequent (then propose
   its URL, title and outline).
 - **Before**: the exact current heading and passage, copied from the page or the file, when there is one.
+- **Writing rules**: those of `../../skf-seo-audit/references/semantic.md` (descriptive headings, a
+  self-contained opening sentence, the brand and its category spelled as `site.name`). When the page already has an
+  open `semantic:<page path>` action, the proposal follows it and the ticket says so, so that the two never ask for
+  conflicting headings.
 - **After**, in every site language (adapted, not translated word for word, with `languages.list[].voice`):
   - a heading that is the question as people ask it (H2 or H3);
   - an answer in the first two sentences that stands alone (it can be quoted without the rest of the page), then
