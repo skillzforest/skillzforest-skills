@@ -4,7 +4,7 @@ Every audit, and every scheduled run after it (`skf-seo-pass` or `skf-seo-watch`
 the owner sees whether its SEO is good and where it is heading — continuous SEO needs a number that moves. Paths
 below are relative to the `skf-seo-audit` folder.
 
-1. Crawl the live site: `python3 scripts/crawl.py <site.url> --max 100 --out /tmp/crawl.json` (the audit uses its
+1. Crawl the live site: `python3 scripts/crawl.py <site.url> --max 100 --brand "<site.name>" --out /tmp/crawl.json` (the audit uses its
    own full crawl instead).
 2. Count the open tracker actions by priority (`P1,P2,P3`, the scorecard item itself excluded).
 3. Search Console totals of the analysis window and of the previous one, when there is a property.

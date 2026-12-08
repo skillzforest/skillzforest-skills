@@ -50,7 +50,7 @@ A site not online yet (or a staging copy): build and start it on the computer (`
 whatever demo-data switch it has) and crawl `http://localhost:<port>/`; Search Console and PageSpeed are then skipped.
 
 ```bash
-python3 scripts/crawl.py <site.url> --max 300 --out <paths.reports>audit-<YYYY-MM-DD>-crawl.json
+python3 scripts/crawl.py <site.url> --max 300 --brand "<site.name>" --out <paths.reports>audit-<YYYY-MM-DD>-crawl.json
 ```
 
 It reads every sitemap robots.txt declares (or follows internal links from the home page when there is none)
@@ -68,6 +68,10 @@ Read the findings with judgement before reporting them:
 - `sitemap-missing` or `page-error` on the home page: stop and report it first, everything else depends on it.
 - A page whose title carries another brand than `site.name` (« … — Likyly » on datatoform.com) does not belong to
   the site: it is filed for deletion (`indexing.md`, cause `foreign-brand`), even when its files are protected.
+- **Semantic relevance** of every page, as [`references/semantic.md`](references/semantic.md) says: read each page's
+  `outline` (h1 to h3) and `intro`. A home h1 that is a slogan without `site.name` and the product category
+  (`h1-no-brand`, `h1-not-descriptive`) is a `P1`, as important as an indexing error: the page cannot rank on its
+  own name. Vague h2 and h3 and an intro that does not say who, what and for whom are findings too, on every page.
 - A sitemap page that the site's menu and footer never link to is either worth a link or not worth keeping: say
   which, page by page; duplicates and other brands' pages are deleted, not linked.
 
@@ -116,7 +120,8 @@ one page, a template, a new article). Order:
 1. Blocking: site or pages not indexable, errors, sitemap missing, `noindex` by mistake, canonical pointing away,
    and every `indexing:*` cause that keeps a fifth of the sitemap or more out of Google.
 2. Wide and cheap: a template issue repeated on many pages (missing descriptions, `hreflang`, `lang`).
-3. Pages with impressions and few clicks (titles and descriptions).
+3. Semantic relevance (`semantic.md`): the home h1 first (`P1`), then the h1, h2, h3 and intros of the main pages.
+   Pages with impressions and few clicks (titles and descriptions).
 4. Content gaps worth an article.
 5. Polish: lengths, alt texts, structured data, speed below "good".
 

@@ -62,6 +62,10 @@ merged: stop here.
    language, in its `voice`, following `style.rules` and the brief's angle and outline:
    - the first paragraph answers the main search; then the outline; the product section near the end;
    - the main search in the title, the first paragraph and one H2; variants where they read naturally;
+   - every H2 and H3 says what its section holds (no « Pourquoi c'est important », « En résumé », « Conclusion »
+     alone), each section opens with its answer in a sentence that stands alone, and the product is named as
+     `site.name` with its category: `../skf-seo-audit/references/semantic.md`, which AI answer engines need to
+     quote the page;
    - every outside fact followed by its source (inline link or « Sources » list, as the blog's format does);
    - internal links from the brief, in the same language, with descriptive anchors;
    - the brief's length, ± 15 %.
