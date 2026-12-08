@@ -2,7 +2,7 @@
 """Crawl a website from its sitemap and check the on-page SEO basics of every page.
 
 Usage:
-    python3 crawl.py https://example.com/ [--max 200] [--out crawl.json]
+    python3 crawl.py https://example.com/ [--max 200] [--out crawl.json] [--brand "Site name"]
 
 Reads robots.txt and the sitemap (sitemap.xml, sitemap-index.xml or the one robots.txt names), fetches every page
 listed (up to --max), and writes a JSON report: one entry per page with what was found, plus a list of findings
@@ -12,6 +12,8 @@ has no CA certificates.
 Checks: HTTP status and redirects, <title> and meta description (present, length, duplicates), exactly one <h1>,
 canonical, robots noindex, <html lang>, hreflang alternates (present, reciprocal, x-default), images without alt,
 JSON-LD present, internal links to pages that fail, pages in the sitemap but not linked, response weight.
+Each page also gets its heading outline (h1 to h3) and its first paragraph after the h1, for the semantic review of
+references/semantic.md; with --brand, a home page whose h1 does not name the brand is a `h1-no-brand` finding.
 """
 
 import argparse
@@ -68,6 +70,8 @@ class PageParser(HTMLParser):
         self.canonical = None
         self.hreflang = {}
         self.h1 = []
+        self.outline = []  # [level, text] for h1, h2, h3 in page order
+        self.intro = None  # first paragraph of 40+ characters after the first h1
         self.images_without_alt = 0
         self.images = 0
         self.links = set()
@@ -81,8 +85,10 @@ class PageParser(HTMLParser):
             self.lang = a.get("lang") or None
         elif tag == "title" and self.title is None:
             self._in, self._text = "title", []
-        elif tag == "h1":
-            self._in, self._text = "h1", []
+        elif tag in ("h1", "h2", "h3") and self._in is None:
+            self._in, self._text = tag, []
+        elif tag == "p" and self._in is None and self.h1 and self.intro is None:
+            self._in, self._text = "p", []
         elif tag == "meta":
             name = a.get("name", "").lower()
             if name == "description":
@@ -109,8 +115,14 @@ class PageParser(HTMLParser):
             text = re.sub(r"\s+", " ", "".join(self._text)).strip()
             if tag == "title":
                 self.title = text
+            elif tag == "p":
+                if len(text) >= 40:
+                    self.intro = text
             else:
-                self.h1.append(text)
+                if tag == "h1":
+                    self.h1.append(text)
+                if text:
+                    self.outline.append([int(tag[1]), text])
             self._in = None
 
     def handle_data(self, data):
@@ -174,6 +186,7 @@ def main():
     parser.add_argument("site", help="home page, e.g. https://example.com/")
     parser.add_argument("--max", type=int, default=200, help="maximum pages to fetch (default 200)")
     parser.add_argument("--out", default="crawl.json", help="JSON report path (default crawl.json)")
+    parser.add_argument("--brand", help="site.name of the profile: the home page's h1 must name it")
     args = parser.parse_args()
 
     site = args.site if args.site.endswith("/") else args.site + "/"
@@ -224,7 +237,8 @@ def main():
         html.feed(body.decode("utf-8", "replace"))
         page.update(
             lang=html.lang, title=html.title, description=html.description, robots=html.robots,
-            canonical=html.canonical, hreflang=html.hreflang, h1=html.h1, images=html.images,
+            canonical=html.canonical, hreflang=html.hreflang, h1=html.h1, outline=html.outline, intro=html.intro,
+            images=html.images,
             imagesWithoutAlt=html.images_without_alt, jsonld=html.jsonld,
         )
         internal = set()
@@ -252,6 +266,10 @@ def main():
             finding("low", "description-length", url, f"{len(html.description)} characters ({DESC_MIN}-{DESC_MAX})")
         if len(html.h1) != 1:
             finding("medium", "h1-count", url, f"{len(html.h1)} <h1>")
+        if args.brand and normalize(url) == normalize(site):
+            squash = lambda t: re.sub(r"[^a-z0-9]", "", t.lower())
+            if not any(squash(args.brand) in squash(h) for h in html.h1):
+                finding("high", "h1-no-brand", url, f"home h1 {html.h1[:1]} does not name {args.brand}: see references/semantic.md")
         if not html.lang:
             finding("low", "lang-missing", url, "<html> has no lang attribute")
         if html.robots and "noindex" in html.robots:

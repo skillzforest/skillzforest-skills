@@ -39,7 +39,7 @@ Per language, 2 proposals each: title within `repo.limits.titleMax` (60 by defau
 description within 50 to 160 characters saying what the reader finds.
 
 ## Outline
-H2 and H3, each with one line on what it says. The first paragraph answers the main search directly. One section,
+H2 and H3, each with one line on what it says, worded as `../../skf-seo-audit/references/semantic.md` asks (descriptive, with the section's search terms, never a vague label). The first paragraph answers the main search directly. One section,
 near the end, on what the product makes easier — never an advert, only what `facts` say.
 
 ## Product facts to use

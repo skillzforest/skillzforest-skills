@@ -96,6 +96,10 @@ Keep only searches tied to what the product really does (`site.pitch`, `topics.t
    files, routes, sitemap entries, hreflang and internal links together, and list every deleted URL in the pull
    request. When the fix needs a file of `repo.protected`, the action is the owner's (`claude:fix` lets the fix task
    do it): take the next one.
+0bis. **An open `semantic:*` action, or a page that breaks `../skf-seo-audit/references/semantic.md`** (headings
+   and text that do not say what the site and the page are): the home page's `h1-no-brand` or `h1-not-descriptive`
+   first, ignoring the cooldown and the « home page » restraint of type 4 below, then the main `repo.pages`. Fix
+   the whole page at once (h1, h2, h3, first paragraph, in every language), with a before / after in the report.
 1. **A page with impressions but few clicks** (position 3 to 20, CTR well below the site's average): rewrite its
    title and description with the words of the search and a reason to click, never promising what the page does
    not hold. If the page does not really answer the search, add or sharpen the heading or paragraph that does.
@@ -122,6 +126,8 @@ Pick **the** best one and explain why in the report, with the figures.
 - Titles and descriptions: respect `repo.limits` (defaults: title 60, description 50 to 160 characters), keep
   them unique across the site, main search near the start of the title, a description that says what the reader
   finds and for whom.
+- Headings and paragraphs of every page you edit follow `../skf-seo-audit/references/semantic.md` (descriptive
+  h1 to h3, a first paragraph saying who, what and for whom, the product named the same way everywhere).
 - Articles: one file per language in `repo.blog.dir`, in `repo.blog.format`, following `repo.blog.rules`. A slug
   per language in lower case, no accents, words joined by hyphens, taken from that language's search. Answer the
   question first, useful even without the product, then one section on what the product makes easier — not an
@@ -170,6 +176,14 @@ facts and the limits.
 
 At every pass, even when nothing else is done: follow `../skf-seo-audit/references/speed.md` (three pages measured
 on mobile, a `speed:` action on a slow page or a regression).
+
+## Semantic check
+
+At every pass, even when nothing else is done: crawl with `--brand "<site.name>"` (the scorecard crawl, below, can
+be the same one), read the outline and intro of the home page and of every page this pass touches, and upsert the
+`semantic:<page>` actions as `../skf-seo-audit/references/semantic.md` says. Each pass also reviews the outline of
+two pages not reviewed yet (oldest first, from the journal), so the whole site is covered over time. Give the line
+« Sémantique : N pages conformes / M lues, H1 accueil conforme ou non » in the report and the final answer.
 
 ## Articles
 
