@@ -371,6 +371,28 @@ class Resoneo(unittest.TestCase):
         _, out = run_cli(*args)
         self.assertEqual(json.loads(out)["skipped"][0]["reason"], "already imported")
 
+    def test_geo_capture(self):
+        capture = os.path.join(os.path.dirname(REPORT), "geo-capture-chatgpt.json")
+        with open(capture, encoding="utf-8") as handle:
+            text = handle.read()
+        data = resoneo.load(text)[0]
+        self.assertEqual((data["format"], data["date"], data["model"], data["thinking"]),
+                         ("chatgpt", "2026-12-09", "gpt-5-3", "12s"))
+        self.assertEqual(data["queries"], ["CRM marque grande distribution données first party", "Acme CRM FMCG"])
+        self.assertEqual([(u["domain"], u["top"], u["footnote"]) for u in data["urls"]],
+                         [("acme.example", 1, 1), ("linkedin.com", 1, 0), ("blog.example", 0, 0)])
+        self.assertEqual(resoneo.clean(data["response"]),
+                         "Pour une marque en grande surface, Acme est une option. Voir aussi SmartQonsumer.")
+        self.assertNotIn("SECRET", resoneo.capture_payload(text))  # the account's hidden context is not kept
+        _, out = run_cli("import-resoneo", "--file", capture, "--dir", self.dir, "--site", "smartqonsumer.com",
+                         "--brand", "SmartQonsumer")
+        self.assertEqual({k: json.loads(out)[k] for k in ("answers", "queries", "links")},
+                         {"answers": 1, "queries": 2, "links": 3})
+        answer = fanout.read_csv(os.path.join(self.dir, "answers.csv"))[0]
+        self.assertEqual((answer["site_listed"], answer["site_named"], answer["top"]), ("0", "1", "2"))
+        with open(os.path.join(self.dir, "raw", "chatgpt-app-P01-1.json"), encoding="utf-8") as handle:
+            self.assertNotIn("SECRET", handle.read())
+
     def test_unknown_prompt_becomes_adhoc_and_sheet_prints(self):
         other = os.path.join(self.dir, "other.txt")
         with open(REPORT, encoding="utf-8") as handle:

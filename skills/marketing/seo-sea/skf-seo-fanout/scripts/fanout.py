@@ -360,18 +360,20 @@ def cmd_import_resoneo(args):
             text = handle.read()
         if resoneo.is_report(text):
             items = [(resoneo.parse(text), text, "txt")]
+        elif resoneo.is_chatgpt_capture(text):
+            items = [(resoneo.from_chatgpt(json.loads(text)), resoneo.capture_payload(text), "json")]
         elif resoneo.is_json_export(text):
             items = [(resoneo.from_conversation(c, e), resoneo.export_of(c, e), "json")
                      for c, e in resoneo.conversations(text)]
         else:
-            result["skipped"].append({"file": path, "reason": "not a Résoneo export (« Copy all data » or JSON)"})
+            result["skipped"].append({"file": path, "reason": "not a capture (GEO capture, « Copy all data » or Résoneo JSON)"})
             continue
         unlisted = 0
         for data, raw, ext in items:
             if not data["prompt"]:
                 result["skipped"].append({"file": path, "reason": "no user prompt in the report"})
                 continue
-            if ext == "json" and normalize(data["prompt"]) not in by_text:
+            if data.get("format") == "json" and normalize(data["prompt"]) not in by_text:
                 unlisted += 1
                 continue
             if import_answer(args, data, raw, ext, path, prompts, prompts_path, by_text, seen, sources_seen,

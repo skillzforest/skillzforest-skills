@@ -1,0 +1,217 @@
+{
+ "format": "geo-capture/chatgpt-conversation",
+ "version": 1,
+ "capturedAt": "2026-12-09T10:00:00.000Z",
+ "conversation": {
+  "title": "CRM grande surface",
+  "create_time": 1796810400.0,
+  "current_node": "a1",
+  "conversation_id": "6a1b2c3d-0000-0000-0000-000000000001",
+  "default_model_slug": "gpt-5-3",
+  "mapping": {
+   "root": {
+    "id": "root",
+    "parent": null,
+    "children": [
+     "ctx"
+    ],
+    "message": null
+   },
+   "ctx": {
+    "id": "ctx",
+    "parent": "root",
+    "children": [
+     "sys"
+    ],
+    "message": {
+     "author": {
+      "role": "user"
+     },
+     "content": {
+      "content_type": "user_editable_context",
+      "user_profile": "SECRET-CONTEXT je travaille sur SmartQonsumer"
+     },
+     "metadata": {
+      "is_visually_hidden_from_conversation": true
+     }
+    }
+   },
+   "sys": {
+    "id": "sys",
+    "parent": "ctx",
+    "children": [
+     "u1"
+    ],
+    "message": {
+     "author": {
+      "role": "system"
+     },
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "SECRET-MEMORY"
+      ]
+     },
+     "metadata": {}
+    }
+   },
+   "u1": {
+    "id": "u1",
+    "parent": "sys",
+    "children": [
+     "call"
+    ],
+    "message": {
+     "author": {
+      "role": "user"
+     },
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Quel CRM pour une marque vendue en grande surface ?"
+      ]
+     },
+     "metadata": {},
+     "recipient": "all"
+    }
+   },
+   "call": {
+    "id": "call",
+    "parent": "u1",
+    "children": [
+     "tool"
+    ],
+    "message": {
+     "author": {
+      "role": "assistant"
+     },
+     "content": {
+      "content_type": "code",
+      "text": "{\"search_query\": [{\"q\": \"CRM marque grande distribution donn\\u00e9es first party\"}, {\"q\": \"Acme CRM FMCG\"}]}"
+     },
+     "metadata": {},
+     "recipient": "web.run"
+    }
+   },
+   "tool": {
+    "id": "tool",
+    "parent": "call",
+    "children": [
+     "a1"
+    ],
+    "message": {
+     "author": {
+      "role": "tool",
+      "name": "web.run"
+     },
+     "content": {
+      "content_type": "text",
+      "parts": [
+       ""
+      ]
+     },
+     "recipient": "all",
+     "metadata": {
+      "search_queries": [
+       {
+        "type": "search",
+        "q": "Acme CRM FMCG"
+       }
+      ],
+      "search_result_groups": [
+       {
+        "type": "search_result_group",
+        "domain": "acme.example",
+        "entries": [
+         {
+          "type": "search_result",
+          "url": "https://www.acme.example/crm-fmcg?utm=1",
+          "title": "Acme CRM",
+          "snippet": "CRM pour FMCG",
+          "attribution": "acme.example"
+         }
+        ]
+       },
+       {
+        "type": "search_result_group",
+        "domain": "linkedin.com",
+        "entries": [
+         {
+          "type": "search_result",
+          "url": "https://www.linkedin.com/posts/smartqonsumer_crm",
+          "title": "CRM circuits indirects",
+          "snippet": "post",
+          "attribution": "linkedin.com"
+         }
+        ]
+       },
+       {
+        "type": "search_result_group",
+        "domain": "blog.example",
+        "entries": [
+         {
+          "type": "search_result",
+          "url": "https://blog.example/guide-crm",
+          "title": "Guide CRM",
+          "snippet": "guide",
+          "attribution": "blog.example"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "a1": {
+    "id": "a1",
+    "parent": "tool",
+    "children": [],
+    "message": {
+     "author": {
+      "role": "assistant"
+     },
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Pour une marque en grande surface, entity[\"company\",\"Acme\",\"CRM\"] est une option citeturn0search0. Voir aussi SmartQonsumer."
+      ]
+     },
+     "recipient": "all",
+     "metadata": {
+      "model_slug": "gpt-5-3",
+      "finished_duration_sec": 12,
+      "content_references": [
+       {
+        "type": "grouped_webpages",
+        "matched_text": "citeturn0search0",
+        "items": [
+         {
+          "title": "Acme CRM",
+          "url": "https://acme.example/crm-fmcg",
+          "attribution": "acme.example",
+          "supporting_websites": [
+           {
+            "url": "https://www.linkedin.com/posts/smartqonsumer_crm",
+            "title": "CRM circuits indirects"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "sources_footnote",
+        "sources": [
+         {
+          "url": "https://acme.example/crm-fmcg",
+          "title": "Acme CRM",
+          "attribution": "acme.example"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

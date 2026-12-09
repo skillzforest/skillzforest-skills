@@ -115,11 +115,13 @@ def cmd_save(args):
         text = sys.stdin.read()
     if resoneo.is_report(text):
         found = [(resoneo.parse(text), text if text.endswith("\n") else text + "\n", "txt")]
+    elif resoneo.is_chatgpt_capture(text):
+        found = [(resoneo.from_chatgpt(json.loads(text)), resoneo.capture_payload(text), "json")]
     elif resoneo.is_json_export(text):
         found = [(resoneo.from_conversation(c, e), resoneo.export_of(c, e), "json")
                  for c, e in resoneo.conversations(text)]
     else:
-        raise SystemExit("not a Résoneo export: a « Copy all data » report (it starts with « Search & fan-out "
+        raise SystemExit("not a capture: a GEO capture (« geo-chatgpt-….json »), a « Copy all data » report (it starts with « Search & fan-out "
                          "capture ») or a JSON export (« chatgpt_analysis_export_….json »)")
     prompts = fanout.read_csv(os.path.join(args.dir, "prompts.csv"))
     by_text = {fanout.normalize(p["prompt"]): p for p in prompts}
@@ -127,11 +129,11 @@ def cmd_save(args):
     result = {"saved": [], "alreadyThere": [], "notInList": 0}
     for data, payload, ext in found:
         if not data["prompt"]:
-            if ext == "txt":
-                raise SystemExit("the report has no « User prompt »: copy it again once the answer is complete")
+            if data.get("format") != "json":
+                raise SystemExit("the capture has no question: capture it again once the answer is complete")
             continue
         prompt = by_text.get(fanout.normalize(data["prompt"]))
-        if ext == "json" and not prompt:
+        if data.get("format") == "json" and not prompt:
             result["notInList"] += 1
             continue
         twin = next((path for path, other in existing if same_answer(other, data)), None)
@@ -157,7 +159,7 @@ def cmd_save(args):
                                 "queries": len(data["queries"]), "sources": data["funnel"].get("panel"),
                                 "siteListed": bool(links), "siteNamed": bool(named) if data["response"] else None,
                                 "warnings": warnings})
-    if ext == "txt":
+    if not any(data.get("format") == "json" for data, _, _ in found):
         result.pop("notInList")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

@@ -1,16 +1,16 @@
 ---
 name: skf-seo-resoneo
-description: "Weekly ChatGPT capture session with Résoneo's « Search & fan-out capture » Chrome extension, for GEO — gives the owner the week's buyer prompts to type in ChatGPT (temporary chat, one conversation each) and how to export each answer (« Copy all data »), takes back the reports the owner pastes in the conversation or drops as files, checks and files them, imports them (fan-out searches, every source of the panel, listed → top → cited funnel, brands named, answer text) and gives one Résoneo-style sheet per answer plus the week's summary, centred on the site; when the week is complete, hands over to skf-seo-fanout for the clusters, the before/after proposals and the tickets. Use it whenever the owner wants to capture ChatGPT answers by hand, asks what to type in ChatGPT this week, pastes or sends a Résoneo export, mentions Résoneo or « Copy all data », or runs /skf-seo-resoneo."
+description: "Weekly ChatGPT capture session for GEO, with the GEO capture bookmark (one click downloads the open ChatGPT conversation: fan-out searches, sources, cited pages, answer text) or Résoneo's « Search & fan-out capture » Chrome extension — gives the owner the week's buyer prompts to type in ChatGPT (memory off, one conversation each) and how to capture each answer, takes back the captures the owner pastes in the conversation or drops as files, checks and files them, imports them (fan-out searches, every source of the panel, listed → top → cited funnel, brands named, answer text) and gives one Résoneo-style sheet per answer plus the week's summary, centred on the site; when the week is complete, hands over to skf-seo-fanout for the clusters, the before/after proposals and the tickets. Use it whenever the owner wants to capture ChatGPT answers by hand, asks what to type in ChatGPT this week, sends a geo-chatgpt-….json capture or a Résoneo export, mentions the capture bookmark, Résoneo or « Copy all data », or runs /skf-seo-resoneo."
 ---
 
-# Résoneo capture session (GEO)
+# ChatGPT capture session (GEO)
 
 **Which site**: the one whose workspace you are in; when that is not obvious, ask the owner first —
 `../skf-seo-profile/references/profile.md`, Which site.
 
 ChatGPT's own app cannot be driven by an agent (OpenAI's terms forbid automated access to it): the owner asks the
-questions and Résoneo's extension records what ChatGPT searched (the fan-out), which sources it listed and cited,
-and its answer. This skill prepares that session, takes the reports back and turns them into measures. Everything
+questions, then one click on the **GEO capture bookmark** (or Résoneo's extension) records what ChatGPT searched
+(the fan-out), which sources it listed and cited, and its answer. This skill prepares that session, takes the reports back and turns them into measures. Everything
 else — clusters, proposals, tickets, the weekly trend — is `skf-seo-fanout`'s, which reads the same files.
 
 ```text
@@ -26,8 +26,15 @@ never ask for its password. Write to the owner in `style.reportLanguage`.
 - The profile (`.seo/profile.json`): `site.domain`, `site.name`, `paths.reports`, `geo.capture` (`folder`, default
   `.seo/geo-captures/`), `geo.cadence`, `geo.lastRun`. No `geo` block: run `skf-seo-fanout` step 2 first — the
   prompts are written and validated there, never here.
-- The extension: https://chromewebstore.google.com/detail/hlpghnnocnclmnkhmoacpoejpebfeifm (notes:
-  https://think.resoneo.com/scrap-chatgpt-plugin/). Give the link when the owner does not have it.
+- The capture tool. **The GEO capture bookmark** (default): `capture/geo-capture.js`, after Peak Ace's
+  bookmarklet (https://peakace.fr/blog/geo/comment-extraire-les-queries-de-chatgpt-et-pourquoi-cest-crucial-en-seo/).
+  Clicked in an open conversation, it reads that conversation as ChatGPT's own page does (same request, the
+  owner's session) and downloads it as `geo-chatgpt-<date>-<id>.json`: searches, every source, the cited ones and
+  the answer's text, the account's hidden context (custom instructions, memory) removed. Installing it once: run
+  `python3 capture/build-bookmarklet.py`, give the owner the `javascript:…` line it prints, and have them create a
+  Chrome bookmark (bookmarks bar, right-click › Add page) named « GEO capture » with that line as its URL.
+  Alternative: Résoneo's extension, https://chromewebstore.google.com/detail/hlpghnnocnclmnkhmoacpoejpebfeifm
+  (« Copy all data » report; its JSON export has no answer text and holds every chat).
 
 `S=../skf-seo-resoneo/scripts`, `F=../skf-seo-fanout/scripts` below, from this skill's folder.
 
@@ -45,14 +52,13 @@ python3 $S/session.py todo --dir <run dir> --folder <geo.capture.folder> --count
 
 Give the owner the checklist it prints (each prompt in its own block, easy to copy) with these steps, short:
 
-1. In ChatGPT, open a **temporary chat** (or turn the memory off): an account that already knows the site gets
-   answers biased towards it.
-2. Paste one prompt exactly as written, send, wait for the whole answer.
-3. Open Résoneo's panel, click **« Copy all data »** (it holds the answer's text too).
-4. Paste it here in the conversation, or into a `.txt` file in `<geo.capture.folder>` (one file per answer).
-   At the end of the session the extension's JSON export (`chatgpt_analysis_export_….json`) also works, all
-   answers at once, but without the answers' text: « named in the text » is then not measured.
-5. A new temporary chat for the next prompt.
+1. Once, before the session: in ChatGPT, Settings › Personalization, turn off **saved memories** and **chat
+   history** (and leave custom instructions empty): an account that already knows the site gets answers biased
+   towards it. A temporary chat also avoids it, but the bookmark needs a conversation address (`/c/…`).
+2. A **new chat** per prompt: paste it exactly as written, send, wait for the whole answer.
+3. Click the **GEO capture** bookmark: the file lands in Downloads (it says how many searches it saw).
+   With Résoneo instead: its panel, **« Copy all data »**, pasted here or into a `.txt` file in the folder.
+4. Next prompt, in a new chat. At the end, say it is done (or how many), and turn the memory back on if wanted.
 
 Say how long it takes: about a minute per prompt.
 
@@ -61,8 +67,11 @@ Say how long it takes: about a minute per prompt.
 - **Pasted in the conversation**: write each one, unchanged, to a scratch file, then
   `python3 $S/session.py save --dir <run dir> --folder <folder> --site <domain> --brand "<site.name>,<alternate
   names>" --file <scratch file>`.
-- **Files**: in the captures folder they are already in place; elsewhere (Downloads), `save --file <path>` each
-  one — when the folder cannot be read, ask the owner to copy the files into the workspace.
+- **GEO captures**: `save --file <path>` for each `~/Downloads/geo-chatgpt-*.json` of the session (newest first
+  is fine: a capture already saved is skipped). `save` keeps a copy in the captures folder without the account's
+  hidden context; the owner can then delete the downloads. When Downloads cannot be read, ask the owner to copy
+  the files into the workspace.
+- **Files**: in the captures folder they are already in place; elsewhere, `save --file <path>` each one.
 - **A JSON export**: `save --file <export.json>` once. It holds every chat the extension analysed, private ones
   included: `save` keeps only the conversations whose prompt is in `prompts.csv`, one `.json` file each, and only
   counts the others (`notInList`). Never copy the export itself into the captures folder, never quote the other
@@ -100,6 +109,8 @@ repository.
 
 ## Rules
 
-- Never drive chatgpt.com or any consumer chat app; never ask for the owner's ChatGPT password.
+- Never drive chatgpt.com or any consumer chat app (no browser automation, not even to click the bookmark or
+  read the page): the owner asks and captures, the agent reads the files. Never ask for the owner's ChatGPT
+  password; never read or keep the session token (the bookmark uses it inside the page only).
 - Reports are imported as they are: never edit a report, never invent a missing one.
 - One sample is not a trend: say so until there are three weeks or more.

@@ -10,6 +10,10 @@ The extension also exports JSON (« chatgpt_analysis_export_….json »): every 
 data but without the answer's text. from_conversation() turns one of them into the same dict (response left empty);
 load() reads either format and returns a list of dicts. A JSON export holds every chat the extension saw, private
 ones included: callers keep only the conversations whose prompt is in their list.
+
+The GEO capture bookmark (skf-seo-resoneo/capture/geo-capture.js) downloads one ChatGPT conversation as ChatGPT's
+own page reads it (« geo-chatgpt-<date>-<id>.json »): fan-out searches, every source, the cited ones and the
+answer's text. from_chatgpt() turns it into the same dict, with format « chatgpt ».
 """
 
 import datetime
@@ -152,8 +156,20 @@ def parse(text):
 def clean(text):
     """The answer as the reader sees it: without the app's citation markup ([genui: …], citeturn…)."""
     text = re.sub(r"\s*\[genui:[^\n]*?\}\]", "", text)
-    text = re.sub(r"\ue200cite\ue202[^\ue201]*\ue201", "", text)
+    text = re.sub(r"[ \t]*\ue200cite\ue202[^\ue201]*\ue201", "", text)
+    text = re.sub(r"\ue200entity\ue202([^\ue201]*)\ue201", _entity, text)
+    text = re.sub(r"\ue200\w+\ue202[^\ue201]*\ue201", "", text)
+    text = re.sub(r"[\ue200-\ue2ff]", "", text)
     return re.sub(r"[ \t]+\n", "\n", text).strip()
+
+
+def _entity(match):
+    """An entity tag of ChatGPT's answer (\ue200entity\ue202["company","Qualifio",…]\ue201): its display name."""
+    try:
+        value = json.loads(match.group(1))
+        return str(value[1]) if isinstance(value, list) and len(value) > 1 else ""
+    except ValueError:
+        return ""
 
 
 def inline_links(text):
@@ -265,10 +281,209 @@ def from_conversation(conv, exported_at=""):
     }
 
 
+CAPTURE_FORMAT = "geo-capture/chatgpt-conversation"
+
+
+def is_chatgpt_capture(text):
+    """A conversation downloaded by the GEO capture bookmark."""
+    if not text.lstrip().startswith("{"):
+        return False
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("format") == CAPTURE_FORMAT and isinstance(data.get("conversation"), dict)
+
+
+def capture_payload(text):
+    """The capture as it is kept: the account's hidden context (custom instructions, memory) removed."""
+    data = json.loads(text)
+    for node in (data["conversation"].get("mapping") or {}).values():
+        m = node.get("message") if isinstance(node, dict) else None
+        if not isinstance(m, dict):
+            continue
+        kind = (m.get("content") or {}).get("content_type", "")
+        if ((m.get("author") or {}).get("role") == "system" or (m.get("metadata") or {}).get("is_user_system_message")
+                or kind in ("user_editable_context", "model_editable_context")):
+            node["message"] = None
+    return json.dumps(data, ensure_ascii=False) + "\n"
+
+
+def _branch(conv):
+    """The messages of the conversation as shown (current branch), oldest first, hidden context left out."""
+    mapping = conv.get("mapping") or {}
+    node, path = conv.get("current_node"), []
+    while node in mapping and len(path) <= len(mapping):
+        path.append(mapping[node])
+        node = mapping[node].get("parent")
+    messages = []
+    for item in reversed(path):
+        m = item.get("message")
+        if not isinstance(m, dict):
+            continue
+        meta = m.get("metadata") or {}
+        kind = (m.get("content") or {}).get("content_type", "")
+        if ((m.get("author") or {}).get("role") == "system" or meta.get("is_user_system_message")
+                or kind in ("user_editable_context", "model_editable_context")):
+            continue
+        messages.append(m)
+    return messages
+
+
+def _text(message):
+    content = message.get("content") or {}
+    parts = content.get("parts")
+    if isinstance(parts, list):
+        return "\n".join(p for p in parts if isinstance(p, str)).strip()
+    return (content.get("text") or "").strip() if isinstance(content.get("text"), str) else ""
+
+
+def _queries_in(value, found):
+    """Fan-out searches anywhere in a message: search_queries / search_query [{q}], search_model_queries {queries}."""
+    if isinstance(value, list):
+        for v in value:
+            _queries_in(v, found)
+        return
+    if not isinstance(value, dict):
+        return
+    for key, v in value.items():
+        if key in ("search_queries", "search_query") and isinstance(v, list):
+            for q in v:
+                q = q.get("q") if isinstance(q, dict) else q
+                if isinstance(q, str) and q.strip() and q.strip() not in found:
+                    found.append(q.strip())
+        elif key == "search_model_queries" and isinstance(v, dict):
+            for q in v.get("queries") or []:
+                if isinstance(q, str) and q.strip() and q.strip() not in found:
+                    found.append(q.strip())
+        else:
+            _queries_in(v, found)
+
+
+def _domain(url, fallback=""):
+    match = re.match(r"^https?://(?:www\.)?([^/?#:]+)", url or "")
+    return match.group(1).lower() if match else fallback
+
+
+def from_chatgpt(capture):
+    """A conversation of the GEO capture bookmark, as parse() returns a « Copy all data » report.
+
+    The first question of the conversation is the prompt; the answer is the last visible assistant text after it.
+    Sources: every search result the engine saw (search_result_groups), in order, and the pages the answer cites
+    (content_references, citations); « top » = cited in the answer, « footnote » = in its list of sources."""
+    conv = capture.get("conversation") or {}
+    messages = _branch(conv)
+    users = [m for m in messages if (m.get("author") or {}).get("role") == "user" and _text(m)]
+    prompt = _text(users[0]) if users else ""
+    after = messages[messages.index(users[0]) + 1:] if users else messages
+    if len(users) > 1:
+        after = after[:after.index(users[1])]
+    answers = [m for m in after if (m.get("author") or {}).get("role") == "assistant"
+               and (m.get("content") or {}).get("content_type") == "text" and m.get("recipient", "all") == "all"
+               and _text(m)]
+    answer = answers[-1] if answers else {}
+    meta = answer.get("metadata") or {}
+
+    queries = []
+    for m in after:
+        _queries_in(m.get("metadata") or {}, queries)
+        content = m.get("content") or {}
+        if content.get("content_type") == "code" and str(m.get("recipient", "")).startswith("web"):
+            try:
+                _queries_in(json.loads(content.get("text") or "{}"), queries)
+            except ValueError:
+                pass
+
+    urls, by_key = [], {}
+
+    def source(url, title="", snippet="", attribution="", nature=""):
+        key = _url_key(url)
+        if not url or not url.startswith("http"):
+            return None
+        if key not in by_key:
+            by_key[key] = {"rank": len(urls) + 1, "url": url, "domain": _domain(url, attribution), "title": title or "",
+                           "snippet": snippet or "", "result_types": [nature] if nature else [], "link_types": [],
+                           "refs": [], "top": 0, "footnote": 0, "widget": 0, "more": 0, "opened": 0,
+                           "attribution": attribution or ""}
+            urls.append(by_key[key])
+        return by_key[key]
+
+    for m in after:
+        m_meta = m.get("metadata") or {}
+        for group in m_meta.get("search_result_groups") or []:
+            for entry in group.get("entries") or []:
+                if isinstance(entry, dict):
+                    source(entry.get("url"), entry.get("title"), entry.get("snippet"),
+                           entry.get("attribution") or group.get("domain", ""), entry.get("type", ""))
+        if (m.get("author") or {}).get("role") == "tool":
+            content = m.get("content") or {}
+            opened = source(content.get("url") or m_meta.get("url"), content.get("title") or m_meta.get("title"))
+            if opened and content.get("content_type") in ("tether_quote", "tether_browsing_display"):
+                opened["opened"] = 1
+
+    def mark(item, flag, link):
+        if item:
+            item[flag] = 1
+            if link not in item["link_types"]:
+                item["link_types"].append(link)
+
+    for ref in meta.get("content_references") or []:
+        if not isinstance(ref, dict):
+            continue
+        kind = ref.get("type", "")
+        if kind == "sources_footnote":
+            for s in ref.get("sources") or []:
+                mark(source(s.get("url"), s.get("title"), "", s.get("attribution", "")), "footnote", "footnote")
+            continue
+        items = list(ref.get("items") or [])
+        if ref.get("url"):
+            items.append(ref)
+        for item in items:
+            mark(source(item.get("url"), item.get("title"), item.get("snippet", ""), item.get("attribution", "")),
+                 "top", "citations")
+            for site in item.get("supporting_websites") or []:
+                mark(source(site.get("url"), site.get("title"), "", site.get("attribution", "")), "top", "citations")
+    for citation in meta.get("citations") or []:
+        c_meta = citation.get("metadata") or {} if isinstance(citation, dict) else {}
+        mark(source(c_meta.get("url"), c_meta.get("title"), c_meta.get("text", "")), "top", "citations")
+
+    by_domain = {}
+    for u in urls:
+        d = by_domain.setdefault(u["domain"], {"domain": u["domain"], "types": [], "urls": 0})
+        d["urls"] += 1
+        for t in u["result_types"]:
+            if t not in d["types"]:
+                d["types"].append(t)
+    stamp = capture.get("capturedAt") or ""
+    created = conv.get("create_time")
+    date = (datetime.datetime.fromtimestamp(created, datetime.timezone.utc).date().isoformat()
+            if isinstance(created, (int, float)) else stamp[:10] or None)
+    cited = [u for u in urls if u["top"]]
+    thinking = meta.get("finished_duration_sec")
+    response = _text(answer)
+    return {
+        "app": "chatgpt", "engine": ENGINES["chatgpt"], "format": "chatgpt",
+        "date": date, "copied": stamp, "conversation": conv.get("conversation_id") or conv.get("id", ""),
+        "prompt": prompt, "title": conv.get("title", ""),
+        "carousels": {"product": "", "images": "", "news": "", "map": ""},
+        "queries": queries, "model": meta.get("model_slug") or conv.get("default_model_slug", ""),
+        "plan": "", "experience": "", "use_case": "", "search_turns": None,
+        "thinking": f"{thinking}s" if thinking else "",
+        "funnel": {"panel": len(urls), "more": None, "top": len(cited), "lead": None,
+                   "opened": sum(u["opened"] for u in urls), "more_only": None},
+        "unique_domains": len(by_domain), "unique_urls": len(urls), "region": "", "effort": "",
+        "domains": sorted(by_domain.values(), key=lambda d: -d["urls"]), "urls": urls, "natures": [],
+        "thinking_steps": [], "inline_links": inline_links(clean(response)), "response": response,
+    }
+
+
 def load(text):
-    """Every answer a file holds: one for a « Copy all data » text report, one per conversation for a JSON export."""
+    """Every answer a file holds: one for a « Copy all data » text report or a GEO capture, one per conversation
+    for a Résoneo JSON export."""
     if is_report(text):
         return [parse(text)]
+    if is_chatgpt_capture(text):
+        return [from_chatgpt(json.loads(text))]
     if is_json_export(text):
         return [from_conversation(c, e) for c, e in conversations(text)]
     return []

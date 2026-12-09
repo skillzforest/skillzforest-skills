@@ -88,6 +88,20 @@ class Session(unittest.TestCase):
         _, out = cli("todo", "--dir", self.dir, "--folder", self.folder, "--count", "2", "--json")
         self.assertEqual(json.loads(out)["done"], ["P01"])
 
+    def test_geo_capture(self):
+        capture = os.path.join(os.path.dirname(EXPORT), "geo-capture-chatgpt.json")
+        _, out = cli("save", "--dir", self.dir, "--folder", self.folder, "--site", "smartqonsumer.com",
+                     "--brand", "SmartQonsumer", "--file", capture)
+        result = json.loads(out)
+        self.assertNotIn("notInList", result)
+        saved = result["saved"][0]
+        self.assertTrue(saved["file"].endswith("2026-12-09-P01-1.json"))
+        self.assertEqual((saved["queries"], saved["sources"], saved["siteListed"], saved["siteNamed"]),
+                         (2, 3, False, True))
+        self.assertTrue(any("in no source" in w for w in saved["warnings"]))
+        with open(saved["file"], encoding="utf-8") as handle:
+            self.assertNotIn("SECRET", handle.read())
+
     def test_not_a_report(self):
         bad = os.path.join(self.tmp, "bad.txt")
         with open(bad, "w", encoding="utf-8") as handle:

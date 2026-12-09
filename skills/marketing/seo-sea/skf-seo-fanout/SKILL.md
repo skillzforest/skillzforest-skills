@@ -37,7 +37,7 @@ Write the report, tickets and messages in `style.reportLanguage`; prompts and pr
 - **Paid calls only with the owner's yes.** Before a run, show `fanout.py plan` (calls per engine) and, for a paid
   engine, the order of magnitude of its cost from `engines.md`; run only what the owner accepted.
 - **No automated use of consumer chat apps.** chatgpt.com, perplexity.ai, gemini.google.com and claude.ai are read
-  by the owner, by hand or with a capture extension, then imported (`fanout.py import`). Never drive them with a
+  by the owner, by hand, with a capture extension or the GEO capture bookmark, then imported (`fanout.py import`). Never drive them with a
   browser automation.
 - **Nothing invented.** Every query in the report comes from `fanouts.csv`; every "cited instead" from
   `citations.csv`; every product claim in a proposal from `facts`. A query the engines never ran is not a finding.

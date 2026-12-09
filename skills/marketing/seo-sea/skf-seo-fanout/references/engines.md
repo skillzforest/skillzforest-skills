@@ -47,9 +47,11 @@ platform.claude.com, API keys (prepaid credit).
 For an engine or an app without an API here (chatgpt.com, Perplexity, AI Mode in Google, claude.ai), the owner asks
 the prompts themselves and records what the app searched:
 
-- **ChatGPT**: the « Search & fan-out capture » Chrome extension by Résoneo
+- **ChatGPT**: the GEO capture bookmark (`skf-seo-resoneo/capture/`): one click in the open conversation downloads it as
+  `geo-chatgpt-<date>-<id>.json` (searches, every source, cited pages, answer text). Read by `import-resoneo` like a report.
+- **ChatGPT**, alternative: the « Search & fan-out capture » Chrome extension by Résoneo
   (https://chromewebstore.google.com/detail/hlpghnnocnclmnkhmoacpoejpebfeifm; notes:
-  https://think.resoneo.com/scrap-chatgpt-plugin/) — the preferred way: after the answer, its « Copy all data »
+  https://think.resoneo.com/scrap-chatgpt-plugin/) — after the answer, its « Copy all data »
   button copies a full report (searches, every link of the sources panel with title, snippet and link type, the
   listed → top → lead → opened funnel, the answer's text); paste it into a `.txt` file, one per answer, and drop it
   in the capture folder (below). Or the browser's developer tools (Network tab, the conversation request: the
