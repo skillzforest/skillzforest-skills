@@ -1,0 +1,142 @@
+{
+  "metadata": {},
+  "exportedAt": "2026-12-09T15:29:12.120Z",
+  "totalConversations": 2,
+  "conversations": [
+    {
+      "id": 2,
+      "timestamp": "2026-12-09T10:23:26.945Z",
+      "userPrompt": "Écris-moi un poème sur mon chat",
+      "fanouts": {
+        "search": []
+      },
+      "retrievalFunnel": {},
+      "items": {
+        "sources": []
+      },
+      "modelSlug": "gpt-6.1-sol-wm"
+    },
+    {
+      "id": 1,
+      "timestamp": "2026-12-09T15:28:36.937Z",
+      "userPrompt": "Quel CRM pour une marque vendue en grande surface ?",
+      "generatedTitle": "Choisir un CRM",
+      "fanoutQueries": [
+        "SmartQonsumer QR code CRM marques",
+        "Acme CRM FMCG first party data"
+      ],
+      "fanouts": {
+        "search": [
+          "SmartQonsumer QR code CRM marques",
+          "Acme CRM FMCG first party data"
+        ]
+      },
+      "retrievalFunnel": {
+        "panel": 3,
+        "more": 3,
+        "sectionTop": 2,
+        "leadCitation": 1,
+        "opened": 2,
+        "moreOnly": 1,
+        "byNature": {
+          "search": {
+            "panel": 3,
+            "more": 3,
+            "top": 2,
+            "lead": 1,
+            "opened": 2
+          }
+        }
+      },
+      "techInfo": {
+        "searchTurnsCount": null
+      },
+      "totalDomains": 3,
+      "totalUrls": 3,
+      "modelSlug": "gpt-6.1-sol-wm",
+      "planType": "plus",
+      "serverMetadata": {
+        "turnUseCase": "search",
+        "clusterRegion": "belgiumcentral",
+        "requestedModelExperience": "work"
+      },
+      "reasoning": {
+        "reasoningDurationSec": 13,
+        "thinkingEffort": "standard",
+        "commentaryMessages": [
+          {
+            "content": "Je compare les solutions⁩."
+          }
+        ],
+        "thoughtSummaries": [
+          {
+            "summary": "Réflexion"
+          }
+        ]
+      },
+      "items": {
+        "citations": [
+          {
+            "url": "https://fr.linkedin.com/posts/smartqonsumer_crm"
+          },
+          {
+            "url": "https://acme-crm.com/fmcg"
+          }
+        ],
+        "sources": [
+          {
+            "attribution": "acme-crm.com",
+            "domain": "acme-crm.com",
+            "inCitations": false,
+            "nature": "search",
+            "opened": false,
+            "rank": 1,
+            "snippet": "Snippet of Acme for FMCG.",
+            "title": "Acme for FMCG",
+            "url": "https://acme-crm.com/en/fmcg"
+          },
+          {
+            "attribution": "fr.linkedin.com",
+            "domain": "fr.linkedin.com",
+            "inCitations": true,
+            "nature": "search",
+            "opened": true,
+            "rank": 2,
+            "snippet": "Snippet of CRM pour marques | SmartQonsumer.",
+            "title": "CRM pour marques | SmartQonsumer",
+            "url": "https://fr.linkedin.com/posts/smartqonsumer_crm"
+          },
+          {
+            "attribution": "acme-crm.com",
+            "domain": "acme-crm.com",
+            "inCitations": true,
+            "nature": "search",
+            "opened": true,
+            "rank": 3,
+            "snippet": "Snippet of Acme FMCG.",
+            "title": "Acme FMCG",
+            "url": "https://acme-crm.com/fmcg"
+          }
+        ],
+        "more": [
+          {
+            "url": "https://acme-crm.com/en/fmcg"
+          },
+          {
+            "url": "https://fr.linkedin.com/posts/smartqonsumer_crm"
+          },
+          {
+            "url": "https://acme-crm.com/fmcg"
+          }
+        ],
+        "footnote": [
+          {
+            "url": "https://fr.linkedin.com/posts/smartqonsumer_crm"
+          }
+        ],
+        "widgets": [],
+        "opened": []
+      }
+    }
+  ]
+}

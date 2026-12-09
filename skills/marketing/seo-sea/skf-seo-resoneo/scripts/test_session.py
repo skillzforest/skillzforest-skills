@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import session  # noqa: E402
 
 REPORT = os.path.join(session.FANOUT, "testdata", "resoneo-report.txt")
+EXPORT = os.path.join(session.FANOUT, "testdata", "resoneo-export.json")
 
 
 def cli(*argv):
@@ -41,12 +42,12 @@ class Session(unittest.TestCase):
         self.assertEqual([p["id"] for p in json.loads(out)["todo"]], ["P01", "P02"])
         _, out = cli("save", "--dir", self.dir, "--folder", self.folder, "--site", "smartqonsumer.com",
                      "--file", REPORT)
-        saved = json.loads(out)
-        self.assertTrue(saved["saved"].endswith("2026-12-09-P01-1.txt"))
+        saved = json.loads(out)["saved"][0]
+        self.assertTrue(saved["file"].endswith("2026-12-09-P01-1.txt"))
         self.assertEqual((saved["queries"], saved["siteListed"], saved["warnings"]), (2, True, []))
         _, out = cli("save", "--dir", self.dir, "--folder", self.folder, "--site", "smartqonsumer.com",
                      "--file", REPORT)
-        self.assertIsNone(json.loads(out)["saved"])
+        self.assertEqual(json.loads(out)["saved"], [])
         _, out = cli("todo", "--dir", self.dir, "--folder", self.folder, "--count", "2", "--json")
         result = json.loads(out)
         self.assertEqual((result["done"], [p["id"] for p in result["todo"]]), (["P01"], ["P02"]))
@@ -63,10 +64,29 @@ class Session(unittest.TestCase):
             handle.write(text)
         _, out = cli("save", "--dir", self.dir, "--folder", self.folder, "--site", "smartqonsumer.com",
                      "--brand", "SmartQonsumer", "--file", other)
-        saved = json.loads(out)
-        self.assertIn("adhoc-crm-liste", saved["saved"])
+        saved = json.loads(out)["saved"][0]
+        self.assertIn("adhoc-crm-liste", saved["file"])
         self.assertEqual(len(saved["warnings"]), 2)
         self.assertIn("temporary chat", saved["warnings"][1])
+
+    def test_json_export_keeps_listed_prompts_only(self):
+        _, out = cli("save", "--dir", self.dir, "--folder", self.folder, "--site", "smartqonsumer.com",
+                     "--brand", "SmartQonsumer", "--file", EXPORT)
+        result = json.loads(out)
+        self.assertEqual((result["notInList"], len(result["saved"])), (1, 1))
+        saved = result["saved"][0]
+        self.assertTrue(saved["file"].endswith("2026-12-09-P01-1.json"))
+        self.assertEqual((saved["queries"], saved["sources"], saved["siteListed"], saved["siteNamed"]),
+                         (2, 3, False, None))
+        self.assertTrue(any("by name" in w for w in saved["warnings"]))
+        self.assertEqual(os.listdir(self.folder), ["2026-12-09-P01-1.json"])  # the private chat is not written
+        with open(os.path.join(self.folder, "2026-12-09-P01-1.json"), encoding="utf-8") as handle:
+            self.assertNotIn("poème", handle.read())
+        _, out = cli("save", "--dir", self.dir, "--folder", self.folder, "--site", "smartqonsumer.com",
+                     "--file", EXPORT)
+        self.assertEqual((json.loads(out)["saved"], len(json.loads(out)["alreadyThere"])), ([], 1))
+        _, out = cli("todo", "--dir", self.dir, "--folder", self.folder, "--count", "2", "--json")
+        self.assertEqual(json.loads(out)["done"], ["P01"])
 
     def test_not_a_report(self):
         bad = os.path.join(self.tmp, "bad.txt")

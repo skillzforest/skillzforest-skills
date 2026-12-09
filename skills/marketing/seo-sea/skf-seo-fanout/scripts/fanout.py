@@ -311,7 +311,7 @@ def resoneo_files(paths):
     for path in paths:
         if os.path.isdir(path):
             files += sorted(os.path.join(path, f) for f in os.listdir(path)
-                            if f.lower().endswith((".txt", ".md")) and not f.startswith("."))
+                            if f.lower().endswith((".txt", ".md", ".json")) and not f.startswith("."))
         else:
             files.append(path)
     return files
@@ -329,14 +329,25 @@ def cmd_import_resoneo(args):
 
     Each report gives the fan-out searches, every link of the sources panel with its title, snippet and link type,
     the funnel (listed → top → lead → opened) and the answer's text. A prompt that is not in prompts.csv is added as
-    an ad-hoc prompt (X01, X02…); a report already imported (same app, prompt and copy time) is skipped."""
+    an ad-hoc prompt (X01, X02…); a report already imported (same app, prompt and copy time, or same prompt, day and
+    sources) is skipped. A JSON export (one conversation per answer, no answer text) is read too; as it holds every
+    chat the extension saw, only its conversations whose prompt is in prompts.csv are imported."""
     os.makedirs(os.path.join(args.dir, "raw"), exist_ok=True)
     os.makedirs(os.path.join(args.dir, "answers"), exist_ok=True)
     prompts_path = os.path.join(args.dir, "prompts.csv")
     prompts = read_csv(prompts_path)
     by_text = {normalize(p["prompt"]): p for p in prompts}
     answers_path = os.path.join(args.dir, "answers.csv")
-    seen = {(a["engine"], a["copied"], normalize(a["prompt"])) for a in read_csv(answers_path)}
+    answers = read_csv(answers_path)
+    seen = {(a["engine"], a["copied"], normalize(a["prompt"])) for a in answers}
+    link_sets = {}
+    for l in read_csv(os.path.join(args.dir, "links.csv")):
+        link_sets.setdefault((l["engine"], l["prompt_id"], l["attempt"]), set()).add(resoneo._url_key(l["url"]))
+    sources_seen = {}
+    for a in answers:
+        sources = link_sets.get((a["engine"], a["prompt_id"], a["attempt"]))
+        if sources:
+            sources_seen.setdefault((a["engine"], normalize(a["prompt"]), a["date"]), []).append(sources)
     attempts = Counter()
     for r in read_csv(os.path.join(args.dir, "runs.csv")):
         key = (r["engine"], r["prompt_id"])
@@ -347,80 +358,28 @@ def cmd_import_resoneo(args):
     for path in resoneo_files(args.file):
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
-        if not resoneo.is_report(text):
-            result["skipped"].append({"file": path, "reason": "not a Résoneo « Copy all data » report"})
+        if resoneo.is_report(text):
+            items = [(resoneo.parse(text), text, "txt")]
+        elif resoneo.is_json_export(text):
+            items = [(resoneo.from_conversation(c, e), resoneo.export_of(c, e), "json")
+                     for c, e in resoneo.conversations(text)]
+        else:
+            result["skipped"].append({"file": path, "reason": "not a Résoneo export (« Copy all data » or JSON)"})
             continue
-        data = resoneo.parse(text)
-        if not data["prompt"]:
-            result["skipped"].append({"file": path, "reason": "no user prompt in the report"})
-            continue
-        if (data["engine"], data["copied"], normalize(data["prompt"])) in seen:
-            result["skipped"].append({"file": path, "reason": "already imported"})
-            continue
-        seen.add((data["engine"], data["copied"], normalize(data["prompt"])))
-        prompt = by_text.get(normalize(data["prompt"]))
-        if not prompt:
-            number = 1 + max([int(p["id"][1:]) for p in prompts if re.fullmatch(r"X\d+", p["id"])] or [0])
-            prompt = {"id": f"X{number:02d}", "lang": args.lang, "intent": "", "prompt": data["prompt"],
-                      "source": "adhoc"}
-            prompts.append(prompt)
-            by_text[normalize(data["prompt"])] = prompt
-            append_csv(prompts_path, PROMPT_COLUMNS, [prompt])
-            result["adhocPrompts"].append({"id": prompt["id"], "prompt": prompt["prompt"]})
-        attempts[(data["engine"], prompt["id"])] += 1
-        attempt = attempts[(data["engine"], prompt["id"])]
-        date = data["date"] or today
-        name = f"{data['engine']}-{prompt['id']}-{attempt}"
-        with open(os.path.join(args.dir, "raw", name + ".txt"), "w", encoding="utf-8") as handle:
-            handle.write(text)
-        response = resoneo.clean(data["response"])
-        with open(os.path.join(args.dir, "answers", name + ".md"), "w", encoding="utf-8") as handle:
-            handle.write(f"# {data['prompt']}\n\n{data['app']} · {data['model']} · {data['copied']}\n\n{response}\n")
-        model = data["model"] or "manual"
-        base = {"date": date, "engine": data["engine"], "model": model, "prompt_id": prompt["id"],
-                "lang": prompt.get("lang", ""), "attempt": attempt}
-        append_csv(os.path.join(args.dir, "fanouts.csv"), FANOUT_COLUMNS, [
-            {**base, "intent": prompt.get("intent", ""), "position": i, "query": q}
-            for i, q in enumerate(data["queries"], 1)])
-        links = []
-        for u in data["urls"]:
-            inline = int(any(same_url(u["url"], i) for i in data["inline_links"]))
-            links.append({**base, **{k: u[k] for k in ("rank", "url", "domain", "title", "snippet", "top",
-                                                        "footnote", "widget", "more")},
-                          "result_types": "|".join(u["result_types"]), "link_types": "|".join(u["link_types"]),
-                          "refs": "|".join(u["refs"]), "inline": inline,
-                          "site": int(is_site(u["domain"], args.site))})
-        for url in data["inline_links"]:
-            if not any(same_url(url, l["url"]) for l in links):
-                domain = eng.domain_of(url)
-                links.append({**base, "rank": "", "url": url, "domain": domain, "title": "", "snippet": "",
-                              "result_types": "", "link_types": "inline", "refs": "", "top": 0, "footnote": 0,
-                              "widget": 0, "more": 0, "inline": 1, "site": int(is_site(domain, args.site))})
-        append_csv(os.path.join(args.dir, "links.csv"), LINK_COLUMNS, links)
-        append_csv(os.path.join(args.dir, "citations.csv"), CITATION_COLUMNS, [
-            {**base, "kind": "cited" if (l["top"] or l["footnote"] or l["inline"]) else "listed", "url": l["url"],
-             "domain": l["domain"], "title": l["title"], "site": l["site"]} for l in links])
-        site_top = int(any(l["site"] and (l["top"] or l["footnote"]) for l in links))
-        site_inline = int(any(l["site"] and l["inline"] for l in links))
-        named = resoneo.mentions(response, names)
-        others = sorted({domain_brand(l["domain"]) for l in links if not l["site"]} - GENERIC_HOSTS - set(
-            n.lower() for n in names))
-        brands = resoneo.mentions(response, others)
-        funnel = data["funnel"]
-        append_csv(answers_path, ANSWER_COLUMNS, [{
-            **base, "copied": data["copied"], "plan": data["plan"], "prompt": data["prompt"],
-            "queries": len(data["queries"]), **{k: funnel.get(k) if funnel.get(k) is not None else "" for k in
-                                                ("panel", "more", "top", "lead", "opened", "more_only")},
-            "unique_domains": data["unique_domains"] or "", "unique_urls": data["unique_urls"] or "",
-            "inline": len(data["inline_links"]), "site_listed": int(any(l["site"] for l in links)),
-            "site_top": site_top, "site_inline": site_inline, "site_named": sum(n[1] for n in named),
-            "brands": "|".join(f"{b[0]}:{b[1]}" for b in brands), "file": f"answers/{name}.md"}])
-        append_csv(os.path.join(args.dir, "runs.csv"), RUN_COLUMNS, [{
-            **base, "status": "ok", "queries": len(data["queries"]), "citations": len(links),
-            "site_cited": int(site_top or site_inline), "answer_chars": len(response), "error": "resoneo export"}])
-        result["answers"] += 1
-        result["queries"] += len(data["queries"])
-        result["links"] += len(links)
+        unlisted = 0
+        for data, raw, ext in items:
+            if not data["prompt"]:
+                result["skipped"].append({"file": path, "reason": "no user prompt in the report"})
+                continue
+            if ext == "json" and normalize(data["prompt"]) not in by_text:
+                unlisted += 1
+                continue
+            if import_answer(args, data, raw, ext, path, prompts, prompts_path, by_text, seen, sources_seen,
+                             attempts, names, today, answers_path, result):
+                result["answers"] += 1
+        if unlisted:
+            result["skipped"].append({"file": path, "reason": f"{unlisted} conversation(s) not in prompts.csv "
+                                                              "(a JSON export holds every chat): left out"})
     if not result["adhocPrompts"]:
         del result["adhocPrompts"]
     if not result["skipped"]:
@@ -429,9 +388,87 @@ def cmd_import_resoneo(args):
     return 0 if result["answers"] or "skipped" not in result else 1
 
 
+def import_answer(args, data, text, ext, path, prompts, prompts_path, by_text, seen, sources_seen, attempts, names,
+                  today, answers_path, result):
+    """One captured answer into the run's CSV files; False when it was already there."""
+    key = (data["engine"], data["copied"], normalize(data["prompt"]))
+    sources = {resoneo._url_key(u["url"]) for u in data["urls"]}
+    twins = sources_seen.get((data["engine"], normalize(data["prompt"]), data["date"]), [])
+    if key in seen or (sources and sources in twins):
+        result["skipped"].append({"file": path, "reason": "already imported"})
+        return False
+    seen.add(key)
+    sources_seen.setdefault((data["engine"], normalize(data["prompt"]), data["date"]), []).append(sources)
+    prompt = by_text.get(normalize(data["prompt"]))
+    if not prompt:
+        number = 1 + max([int(p["id"][1:]) for p in prompts if re.fullmatch(r"X\d+", p["id"])] or [0])
+        prompt = {"id": f"X{number:02d}", "lang": args.lang, "intent": "", "prompt": data["prompt"],
+                  "source": "adhoc"}
+        prompts.append(prompt)
+        by_text[normalize(data["prompt"])] = prompt
+        append_csv(prompts_path, PROMPT_COLUMNS, [prompt])
+        result["adhocPrompts"].append({"id": prompt["id"], "prompt": prompt["prompt"]})
+    attempts[(data["engine"], prompt["id"])] += 1
+    attempt = attempts[(data["engine"], prompt["id"])]
+    date = data["date"] or today
+    name = f"{data['engine']}-{prompt['id']}-{attempt}"
+    with open(os.path.join(args.dir, "raw", f"{name}.{ext}"), "w", encoding="utf-8") as handle:
+        handle.write(text)
+    response = resoneo.clean(data["response"])
+    body = response or "(no answer text: the JSON export does not hold it; « Copy all data » does)"
+    with open(os.path.join(args.dir, "answers", name + ".md"), "w", encoding="utf-8") as handle:
+        handle.write(f"# {data['prompt']}\n\n{data['app']} · {data['model']} · {data['copied']}\n\n{body}\n")
+    model = data["model"] or "manual"
+    base = {"date": date, "engine": data["engine"], "model": model, "prompt_id": prompt["id"],
+            "lang": prompt.get("lang", ""), "attempt": attempt}
+    append_csv(os.path.join(args.dir, "fanouts.csv"), FANOUT_COLUMNS, [
+        {**base, "intent": prompt.get("intent", ""), "position": i, "query": q}
+        for i, q in enumerate(data["queries"], 1)])
+    links = []
+    for u in data["urls"]:
+        inline = int(any(same_url(u["url"], i) for i in data["inline_links"]))
+        links.append({**base, **{k: u[k] for k in ("rank", "url", "domain", "title", "snippet", "top",
+                                                    "footnote", "widget", "more")},
+                      "result_types": "|".join(u["result_types"]), "link_types": "|".join(u["link_types"]),
+                      "refs": "|".join(u["refs"]), "inline": inline,
+                      "site": int(is_site(u["domain"], args.site))})
+    for url in data["inline_links"]:
+        if not any(same_url(url, l["url"]) for l in links):
+            domain = eng.domain_of(url)
+            links.append({**base, "rank": "", "url": url, "domain": domain, "title": "", "snippet": "",
+                          "result_types": "", "link_types": "inline", "refs": "", "top": 0, "footnote": 0,
+                          "widget": 0, "more": 0, "inline": 1, "site": int(is_site(domain, args.site))})
+    append_csv(os.path.join(args.dir, "links.csv"), LINK_COLUMNS, links)
+    append_csv(os.path.join(args.dir, "citations.csv"), CITATION_COLUMNS, [
+        {**base, "kind": "cited" if (l["top"] or l["footnote"] or l["inline"]) else "listed", "url": l["url"],
+         "domain": l["domain"], "title": l["title"], "site": l["site"]} for l in links])
+    site_top = int(any(l["site"] and (l["top"] or l["footnote"]) for l in links))
+    site_inline = int(any(l["site"] and l["inline"] for l in links))
+    named = resoneo.mentions(response, names)
+    others = sorted({domain_brand(l["domain"]) for l in links if not l["site"]} - GENERIC_HOSTS - set(
+        n.lower() for n in names))
+    brands = resoneo.mentions(response, others)
+    funnel = data["funnel"]
+    append_csv(answers_path, ANSWER_COLUMNS, [{
+        **base, "copied": data["copied"], "plan": data["plan"], "prompt": data["prompt"],
+        "queries": len(data["queries"]), **{k: funnel.get(k) if funnel.get(k) is not None else "" for k in
+                                            ("panel", "more", "top", "lead", "opened", "more_only")},
+        "unique_domains": data["unique_domains"] or "", "unique_urls": data["unique_urls"] or "",
+        "inline": len(data["inline_links"]), "site_listed": int(any(l["site"] for l in links)),
+        "site_top": site_top, "site_inline": site_inline,
+        "site_named": sum(n[1] for n in named) if response else "",
+        "brands": "|".join(f"{b[0]}:{b[1]}" for b in brands), "file": f"answers/{name}.md"}])
+    append_csv(os.path.join(args.dir, "runs.csv"), RUN_COLUMNS, [{
+        **base, "status": "ok", "queries": len(data["queries"]), "citations": len(links),
+        "site_cited": int(site_top or site_inline), "answer_chars": len(response), "error": "resoneo export"}])
+    result["queries"] += len(data["queries"])
+    result["links"] += len(links)
+    return True
+
+
 LABELS = {
     "en": {"title": "Captured answers", "answers": "answers", "site": "The site", "listed": "listed",
-           "top": "top", "cited": "cited", "named": "named in the text", "yes": "yes", "no": "no",
+           "top": "top", "cited": "cited", "named": "named in the text", "yes": "yes", "no": "no", "unknown": "not measured (no answer text)",
            "searches": "Fan-out searches", "none": "none captured", "funnel": "Funnel", "panel": "sources panel",
            "lead": "lead citation", "opened": "opened", "more_only": "never leave « More »",
            "nature": "By result nature", "domains": "Top domains", "urls": "URLs", "sources": "Cited sources",
@@ -439,7 +476,7 @@ LABELS = {
            "prompt": "Prompt", "engine": "Engine", "summary": "Summary", "rank": "#", "domain": "Domain",
            "page": "Page", "link": "Link type", "in_answers": "answers"},
     "fr": {"title": "Réponses capturées", "answers": "réponses", "site": "Le site", "listed": "listé",
-           "top": "en haut", "cited": "cité", "named": "nommé dans le texte", "yes": "oui", "no": "non",
+           "top": "en haut", "cited": "cité", "named": "nommé dans le texte", "yes": "oui", "no": "non", "unknown": "non mesuré (pas de texte)",
            "searches": "Recherches lancées (fan-out)", "none": "aucune capturée", "funnel": "Entonnoir",
            "panel": "panneau des sources", "lead": "source principale", "opened": "ouvertes",
            "more_only": "jamais sorties de « More »", "nature": "Par nature de résultat",
@@ -532,7 +569,7 @@ def cmd_answers(args):
                   f"{a['engine']} · {a['model']} · {a['plan']} · {a['copied'] or a['date']}", "",
                   f"**{site}** : {t['listed']} {flag(a['site_listed'])} · {t['top']} {flag(a['site_top'])} · "
                   f"{t['cited']} {flag(num(a['site_inline']) or num(a['site_top']))} · "
-                  f"{t['named']} {flag(a['site_named'])}", "",
+                  f"{t['named']} {flag(a['site_named']) if a['site_named'] != '' else t['unknown']}", "",
                   f"**{t['searches']}** ({len(queries)}) : " + ("; ".join(f"« {q} »" for q in queries)
                                                                    or t["none"]), "",
                   f"**{t['funnel']}** : {t['panel']} {a['panel']} → {t['top']} {a['top']} ({pct(num(a['top']), panel)})"

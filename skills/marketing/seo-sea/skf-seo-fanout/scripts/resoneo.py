@@ -5,9 +5,15 @@ The report is plain text: a header (« Search & fan-out capture · ChatGPT repor
 sections opened by « ## <name> ». Inside a section, « key:<TAB>value » lines, tab-separated tables with a header
 row, and free text (the « Response text » section). parse() turns one report into a dict; nothing is guessed: a
 field the report does not hold stays empty.
+
+The extension also exports JSON (« chatgpt_analysis_export_….json »): every conversation it analysed, with the same
+data but without the answer's text. from_conversation() turns one of them into the same dict (response left empty);
+load() reads either format and returns a list of dicts. A JSON export holds every chat the extension saw, private
+ones included: callers keep only the conversations whose prompt is in their list.
 """
 
 import datetime
+import json
 import re
 
 ENGINES = {"chatgpt": "chatgpt-app", "gemini": "gemini-app", "perplexity": "perplexity-app", "claude": "claude-app"}
@@ -172,3 +178,97 @@ def mentions(text, brands):
         if hits:
             found.append((text[hits[0]:hits[0] + len(brand)], len(hits), hits[0]))
     return sorted(found, key=lambda f: f[2])
+
+
+def is_json_export(text):
+    text = text.lstrip()
+    if not text.startswith("{"):
+        return False
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and isinstance(data.get("conversations"), list)
+
+
+def conversations(text):
+    """The raw conversations of a JSON export, each with the export's date: [(conversation, exportedAt)]."""
+    data = json.loads(text)
+    return [(c, data.get("exportedAt", "")) for c in data.get("conversations") or [] if isinstance(c, dict)]
+
+
+def export_of(conversation, exported_at=""):
+    """A one-conversation JSON export, the form the captures folder keeps."""
+    return json.dumps({"exportedAt": exported_at, "totalConversations": 1, "conversations": [conversation]},
+                      ensure_ascii=False, indent=2) + "\n"
+
+
+def _url_key(url):
+    url = re.sub(r"[?#].*$", "", (url or "").strip().lower())
+    return re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
+
+
+def from_conversation(conv, exported_at=""):
+    """One conversation of a JSON export, as parse() returns a text report (no answer text in this format)."""
+    items = conv.get("items") or {}
+    server = conv.get("serverMetadata") or {}
+    reasoning = conv.get("reasoning") or {}
+    tech = conv.get("techInfo") or {}
+    funnel = conv.get("retrievalFunnel") or {}
+    stamp = conv.get("timestamp") or ""
+    queries = list((conv.get("fanouts") or {}).get("search") or conv.get("fanoutQueries") or [])
+
+    def keys(kind):
+        return {_url_key(i.get("url")) for i in items.get(kind) or []}
+    cited, footnote, widget, more = keys("citations"), keys("footnote"), keys("widgets"), keys("more")
+    urls = []
+    for i in items.get("sources") or []:
+        key = _url_key(i.get("url"))
+        top = bool(i.get("inCitations")) or key in cited
+        links = [name for name, on in (("citations", top), ("footnote", key in footnote),
+                                       ("widgets", key in widget), ("more", key in more)) if on]
+        urls.append({"rank": i.get("rank"), "url": i.get("url", ""), "domain": i.get("domain", ""),
+                     "title": i.get("title", ""), "snippet": i.get("snippet", ""),
+                     "result_types": [i.get("nature")] if i.get("nature") else [], "link_types": links,
+                     "refs": [], "top": int(top), "footnote": int(key in footnote), "widget": int(key in widget),
+                     "more": int(key in more), "opened": int(bool(i.get("opened"))),
+                     "attribution": i.get("attribution", "")})
+    by_domain = {}
+    for u in urls:
+        d = by_domain.setdefault(u["domain"], {"domain": u["domain"], "types": [], "urls": 0})
+        d["urls"] += 1
+        for t in u["result_types"]:
+            if t not in d["types"]:
+                d["types"].append(t)
+    natures = [{"nature": name, "panel": n.get("panel"), "top": n.get("top"), "lead": n.get("lead"),
+                "opened": n.get("opened")} for name, n in (funnel.get("byNature") or {}).items()]
+    steps = [re.sub("[\u2066-\u2069]", "", m.get("content") or m.get("summary") or "").strip()
+             for m in (reasoning.get("commentaryMessages") or []) + (reasoning.get("thoughtSummaries") or [])]
+    seconds = reasoning.get("reasoningDurationSec")
+    return {
+        "app": "chatgpt", "engine": ENGINES["chatgpt"], "format": "json",
+        "date": stamp[:10] or None, "copied": stamp, "exported": exported_at,
+        "prompt": conv.get("userPrompt", ""), "title": conv.get("generatedTitle", ""),
+        "carousels": {"product": "yes" if conv.get("productEntities") else "",
+                      "images": "yes" if conv.get("hasImages") else "", "news": "yes" if conv.get("hasNews") else "",
+                      "map": "yes" if conv.get("hasMap") else ""},
+        "queries": queries, "model": conv.get("modelSlug", ""), "plan": conv.get("planType", ""),
+        "experience": server.get("requestedModelExperience", ""), "use_case": server.get("turnUseCase", ""),
+        "search_turns": tech.get("searchTurnsCount"), "thinking": f"{seconds}s" if seconds else "",
+        "funnel": {"panel": funnel.get("panel"), "more": funnel.get("more"), "top": funnel.get("sectionTop"),
+                   "lead": funnel.get("leadCitation"), "opened": funnel.get("opened"),
+                   "more_only": funnel.get("moreOnly")},
+        "unique_domains": conv.get("totalDomains"), "unique_urls": conv.get("totalUrls"),
+        "region": server.get("clusterRegion", ""), "effort": reasoning.get("thinkingEffort", ""),
+        "domains": sorted(by_domain.values(), key=lambda d: -d["urls"]), "urls": urls, "natures": natures,
+        "thinking_steps": [s for s in steps if s], "inline_links": [], "response": "",
+    }
+
+
+def load(text):
+    """Every answer a file holds: one for a « Copy all data » text report, one per conversation for a JSON export."""
+    if is_report(text):
+        return [parse(text)]
+    if is_json_export(text):
+        return [from_conversation(c, e) for c, e in conversations(text)]
+    return []

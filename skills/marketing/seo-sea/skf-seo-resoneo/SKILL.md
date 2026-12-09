@@ -48,8 +48,10 @@ Give the owner the checklist it prints (each prompt in its own block, easy to co
 1. In ChatGPT, open a **temporary chat** (or turn the memory off): an account that already knows the site gets
    answers biased towards it.
 2. Paste one prompt exactly as written, send, wait for the whole answer.
-3. Open Résoneo's panel, click **« Copy all data »**.
+3. Open Résoneo's panel, click **« Copy all data »** (it holds the answer's text too).
 4. Paste it here in the conversation, or into a `.txt` file in `<geo.capture.folder>` (one file per answer).
+   At the end of the session the extension's JSON export (`chatgpt_analysis_export_….json`) also works, all
+   answers at once, but without the answers' text: « named in the text » is then not measured.
 5. A new temporary chat for the next prompt.
 
 Say how long it takes: about a minute per prompt.
@@ -61,10 +63,16 @@ Say how long it takes: about a minute per prompt.
   names>" --file <scratch file>`.
 - **Files**: in the captures folder they are already in place; elsewhere (Downloads), `save --file <path>` each
   one — when the folder cannot be read, ask the owner to copy the files into the workspace.
+- **A JSON export**: `save --file <export.json>` once. It holds every chat the extension analysed, private ones
+  included: `save` keeps only the conversations whose prompt is in `prompts.csv`, one `.json` file each, and only
+  counts the others (`notInList`). Never copy the export itself into the captures folder, never quote the other
+  conversations; tell the owner how many were left out, nothing more.
 
 Pass on every warning `save` returns, in one line each: a prompt typed differently (it becomes an ad-hoc prompt),
 no fan-out search shown (some models hide them: note the model), no source (no web search), the site named but in
-no source (memory bias: redo it in a temporary chat). A report already there is skipped.
+no source (memory bias: redo it in a temporary chat), the engine searching the brand by name (it knew the brand
+before searching: memory or the conversation, check it was a temporary chat), a JSON export without the answer's
+text. A report already there (same prompt, same day, same sources) is skipped.
 
 ## 4. Import and one sheet per answer
 

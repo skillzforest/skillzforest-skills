@@ -71,7 +71,10 @@ extension exports its own file, map its columns to these (the prompt's text matc
 The owner captures week after week into one **inbox**, never into a run folder:
 
 - **`folder`** (Résoneo reports, the preferred one): a folder of « Copy all data » `.txt` files, one per answer,
-  `geo.capture.folder` (default `.seo/geo-captures/`), committed with the runs.
+  `geo.capture.folder` (default `.seo/geo-captures/`), committed with the runs. Résoneo's JSON export
+  (`chatgpt_analysis_export_….json`) is read too, one `.json` per conversation (no answer text in it); as an
+  export holds every chat the extension saw, `import-resoneo` imports only the conversations whose prompt is in
+  `prompts.csv`, and skf-seo-resoneo's `save` splits an export so only those reach the folder.
 - **`drive`** (Résoneo reports, from any device): a Google Drive folder, `geo.capture.driveFolderId`, through the
   Google Drive connector; the owner saves each report there as a `.txt` file or a Google Doc. At a run, list the
   folder's files modified since the previous run and download them (Google Docs exported as plain text) into

@@ -348,6 +348,29 @@ class Resoneo(unittest.TestCase):
         self.assertEqual(stats["captures"]["siteCited"], 1)
         self.assertEqual(stats["captures"]["funnel"]["panel"], 4)
 
+    def test_json_export(self):
+        export = os.path.join(os.path.dirname(REPORT), "resoneo-export.json")
+        with open(export, encoding="utf-8") as handle:
+            items = resoneo.load(handle.read())
+        data = items[1]
+        self.assertEqual((len(items), data["date"], data["model"], data["use_case"]),
+                         (2, "2026-12-09", "gpt-6.1-sol-wm", "search"))
+        self.assertEqual(data["funnel"], {"panel": 3, "more": 3, "top": 2, "lead": 1, "opened": 2, "more_only": 1})
+        self.assertEqual([(u["top"], u["footnote"], u["more"]) for u in data["urls"]], [(0, 0, 1), (1, 1, 1), (1, 0, 1)])
+        self.assertEqual(data["thinking_steps"], ["Je compare les solutions.", "Réflexion"])
+        args = ("import-resoneo", "--file", export, "--dir", self.dir, "--site", "smartqonsumer.com",
+                "--brand", "SmartQonsumer")
+        _, out = run_cli(*args)
+        result = json.loads(out)
+        self.assertEqual((result["answers"], result["queries"], result["links"]), (1, 2, 3))
+        self.assertIn("1 conversation(s) not in prompts.csv", result["skipped"][0]["reason"])
+        self.assertEqual([p["id"] for p in fanout.read_csv(os.path.join(self.dir, "prompts.csv"))], ["P01"])
+        answer = fanout.read_csv(os.path.join(self.dir, "answers.csv"))[0]
+        self.assertEqual((answer["site_listed"], answer["site_named"], answer["top"]), ("0", "", "2"))
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "raw", "chatgpt-app-P01-1.json")))
+        _, out = run_cli(*args)
+        self.assertEqual(json.loads(out)["skipped"][0]["reason"], "already imported")
+
     def test_unknown_prompt_becomes_adhoc_and_sheet_prints(self):
         other = os.path.join(self.dir, "other.txt")
         with open(REPORT, encoding="utf-8") as handle:

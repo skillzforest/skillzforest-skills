@@ -3,7 +3,7 @@
   "id": "skf-seo-resoneo",
   "name": "SEO Résoneo capture (GEO)",
   "publisher": "SkillzForest",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "category": "marketing",
   "subcategory": "seo-sea",
   "description": "The owner's weekly ChatGPT capture session with Résoneo's « Search & fan-out capture » extension: gives the week's buyer prompts to type in ChatGPT and how to export each answer, takes back the reports pasted in the conversation or dropped as files, checks and imports them (fan-out searches, sources, listed → top → cited funnel, brands named) and gives one Résoneo-style sheet per answer plus the week's summary; then hands over to skf-seo-fanout for the analysis, the before/after proposals and the tickets.",
