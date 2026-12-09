@@ -1,5 +1,5 @@
-engine,prompt_id,attempt,query,url
-chatgpt-manual,P01,1,meilleure app recommandation produits shopify 2026,
-chatgpt-manual,P01,1,recommandations personnalisées shopify petite boutique prix,
-chatgpt-manual,P01,1,,https://apps.shopify.com/search?q=recommendations
-perplexity-manual,P02,1,alternatives à Nosto PME,
+date,engine,prompt_id,attempt,query,url
+2026-12-09,chatgpt-manual,P01,1,meilleure app recommandation produits shopify 2026,
+2026-12-09,chatgpt-manual,P01,1,recommandations personnalisées shopify petite boutique prix,
+2026-12-09,chatgpt-manual,P01,1,,https://apps.shopify.com/search?q=recommendations
+09/12/2026,perplexity-manual,P02,1,alternatives à Nosto PME,

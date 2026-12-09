@@ -18,6 +18,12 @@ stopped run is started again with the same command.
 | `candidates.csv` | `pages.py match` | query, with its closest pages |
 | `clusters.csv` | the agent (step 4), checked by `fanout.py check` | cluster of queries |
 | `report.md` | the agent (step 5) | — |
+| `inbox.csv` | the agent, from the capture sheet (`geo.capture.source: sheet`) | row of the sheet's `Captures` tab, as read |
+| `capture.csv` | `fanout.py import` | manual capture row this run imported (`date, engine, prompt_id, attempt, query, url`) |
+
+Outside the run folders, the capture **inbox** (`engines.md`, Where the captures arrive): `geo.capture.file`
+(`.seo/geo-captures.csv`) or the Google Sheet `geo.capture.sheetId`, filled by the owner week after week with the
+columns of `capture.csv`.
 
 ## prompts.csv
 

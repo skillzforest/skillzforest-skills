@@ -232,6 +232,71 @@ class Pipeline(unittest.TestCase):
         self.assertFalse(any(p.startswith("C01") for p in problems))
 
 
+class Captures(unittest.TestCase):
+    """The capture inbox: local CSV or Google Sheet rows, filled week after week."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.reports = os.path.join(self.tmp, "reports")
+        self.dir = os.path.join(self.reports, "fanout-2026-12-14")
+        os.makedirs(self.dir)
+        with open(os.path.join(self.dir, "prompts.csv"), "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(fanout.PROMPT_COLUMNS)
+            writer.writerow(["P01", "fr", "discovery", "Quel CRM pour une marque vendue en grande surface ?", "profile"])
+        self.inbox = os.path.join(self.tmp, "geo-captures.csv")
+        code, _ = run_cli("capture-template", "--out", self.inbox)
+        self.assertEqual(code, 0)
+        with open(self.inbox, "a", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["2026-12-02", "chatgpt-manual", "P01", "1", "crm marque grande distribution", ""])
+            writer.writerow(["09/12/2026", "chatgpt-manual", "P01", "1", "crm marque vente indirecte", ""])
+            writer.writerow(["09/12/2026", "chatgpt-manual", "P01", "1", "", "https://www.smartqonsumer.com/crm-b2c/"])
+            writer.writerow(["", "chatgpt-manual", "P01", "2", "requête sans date", ""])
+
+    def test_template_refuses_to_overwrite(self):
+        with self.assertRaises(SystemExit):
+            run_cli("capture-template", "--out", self.inbox)
+
+    def test_since_keeps_the_week_reads_french_dates_and_never_imports_twice(self):
+        args = ("import", "--file", self.inbox, "--dir", self.dir, "--site", "smartqonsumer.com", "--since", "2026-12-08")
+        _, out = run_cli(*args)
+        result = json.loads(out)
+        self.assertEqual((result["answers"], result["queries"], result["citations"]), (1, 1, 1))
+        self.assertEqual(result["skipped"], {"beforeSince": 1, "undated": 1})
+        runs = fanout.read_csv(os.path.join(self.dir, "runs.csv"))
+        self.assertEqual((runs[0]["date"], runs[0]["site_cited"]), ("2026-12-09", "1"))
+        archive = fanout.read_csv(os.path.join(self.dir, "capture.csv"))
+        self.assertEqual(len(archive), 2)
+        self.assertEqual(list(archive[0]), fanout.CAPTURE_COLUMNS)
+
+        _, out = run_cli(*args)
+        self.assertEqual(json.loads(out)["skipped"]["alreadyImported"], 2)
+        self.assertEqual(len(fanout.read_csv(os.path.join(self.dir, "fanouts.csv"))), 1)
+
+    def test_bad_date_stops(self):
+        with open(self.inbox, "a", newline="", encoding="utf-8") as handle:
+            csv.writer(handle).writerow(["le 9 décembre", "chatgpt-manual", "P01", "3", "x", ""])
+        with self.assertRaises(SystemExit):
+            run_cli("import", "--file", self.inbox, "--dir", self.dir, "--site", "smartqonsumer.com")
+
+    def test_trend_one_row_per_run(self):
+        run_cli("import", "--file", self.inbox, "--dir", self.dir, "--site", "smartqonsumer.com", "--since", "2026-12-08")
+        run_cli("summarize", "--dir", self.dir, "--site", "smartqonsumer.com")
+        older = os.path.join(self.reports, "fanout-2026-12-07")
+        os.makedirs(older)
+        with open(os.path.join(older, "runs.csv"), "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fanout.RUN_COLUMNS)
+            writer.writeheader()
+            writer.writerow({"date": "2026-12-07", "engine": "chatgpt-manual", "model": "manual", "prompt_id": "P01",
+                             "lang": "fr", "attempt": "1", "status": "ok", "queries": "2", "citations": "1",
+                             "site_cited": "0", "answer_chars": "0", "error": ""})
+        _, md = run_cli("trend", "--reports", self.reports)
+        self.assertIn("| 2026-12-07 | 0 % (1) |", md)
+        self.assertIn("| 2026-12-14 | 100 % (1) |", md)
+        self.assertLess(md.index("2026-12-07"), md.index("2026-12-14"))
+
+
 class Pages(unittest.TestCase):
     HTML = """<html lang="fr"><head><title>Tarifs – LIKYLY</title>
     <meta name="description" content="Prix des recommandations produits"></head><body>

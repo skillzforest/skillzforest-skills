@@ -33,7 +33,7 @@ them). Setup schedules only these, the other skills read it to stay in their lan
 | `pass` | `skf-seo-pass` | Scheduled improvement: a pull request (mode `repo`) or a recommendation in a deck (mode `advise`) |
 | `blog` | `skf-seo-content-audit`, `skf-seo-article` | Content plan and articles written at a chosen pace, validated before publication |
 | `fix` | `skf-github-issue-brief`, `skf-github-issue-fix` | The `claude:fix` label on GitHub issues (tracker `github-issues` only) |
-| `geo` | `skf-seo-fanout` | What AI answer engines search for (query fan-out) and cite, compared with the site's pages; before/after proposals the owner chooses, one ticket per page. Run on demand, every 4 to 6 weeks |
+| `geo` | `skf-seo-fanout` | What AI answer engines search for (query fan-out) and cite, compared with the site's pages; before/after proposals the owner chooses, one ticket per page. Run at `geo.cadence`: every week, every month or on demand |
 
 `pass` and `watch` together: setup schedules the pass only, which already does what the watch does.
 
@@ -193,6 +193,15 @@ Written and read by `skf-seo-fanout` (`features: geo`). Absent: its defaults bel
 | `prompts` | integer | Buyer prompts per run, 5 to 60 (30) |
 | `models` | object | Optional. Model per engine (`{"anthropic": "claude-haiku-5-5"}`); absent: the script's default |
 | `lastRun` | string | Date of the last run (`YYYY-MM-DD`); its files are in `<paths.reports>fanout-<date>/` |
+| `cadence` | string | `weekly` (a short run every week, measured against the previous ones), `monthly` or `on-demand` (default: run again 4 to 6 weeks after the changes are online) |
+| `capture` | object | Optional. Where the owner's manual captures (ChatGPT, Gemini app, Perplexity…) arrive, week after week. Absent: none, the engines with a key only |
+| `capture.source` | string | `local` (a CSV in the workspace), `sheet` (a Google Sheet the owner fills) or `none` |
+| `capture.file` | string | `local`: path of the inbox CSV, relative to the workspace (`.seo/geo-captures.csv`) |
+| `capture.sheetId` | string | `sheet`: spreadsheet id (filled by `skf-seo-fanout` when it creates the sheet) |
+| `capture.sheetName` | string | `sheet`: tab of the captures (`Captures`) |
+| `capture.promptsSheetName` | string | `sheet`: tab listing the prompts to ask (`Questions`) |
+| `capture.account` | string | `sheet`: optional connected account alias |
+| `capture.url` | string | `sheet`: link to the sheet, given in every message |
 
 ### `notify` (required)
 

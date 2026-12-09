@@ -25,6 +25,8 @@ CMS_TYPES = {"wordpress", "drupal", "contentful", "strapi", "webflow", "ghost", 
 DIGESTS = {"weekly", "every-pass", "none"}
 FEATURES = {"audit", "watch", "pass", "blog", "fix", "geo"}
 GEO_ENGINES = {"gemini", "openai", "anthropic"}
+GEO_CADENCES = {"weekly", "monthly", "on-demand"}
+GEO_CAPTURE_SOURCES = {"none", "local", "sheet"}
 SUMMARIES = {"monthly", "none"}
 
 errors = []
@@ -256,6 +258,24 @@ def check(profile):
             if isinstance(models, dict) and any(isinstance(v, str) and re.match(r"^(sk-|AIza)", v)
                                                 for v in models.values()):
                 error("geo.models", "looks like an API key: keys go in environment variables, never here")
+            cadence = geo.get("cadence")
+            if cadence is not None and cadence not in GEO_CADENCES:
+                error("geo.cadence", f"one of {', '.join(sorted(GEO_CADENCES))}")
+            capture = geo.get("capture")
+            if capture is not None:
+                if not isinstance(capture, dict) or capture.get("source") not in GEO_CAPTURE_SOURCES:
+                    error("geo.capture.source", f"one of {', '.join(sorted(GEO_CAPTURE_SOURCES))}")
+                elif capture["source"] == "local":
+                    path = capture.get("file")
+                    if path is not None and (not isinstance(path, str) or not path.endswith(".csv")
+                                             or path.startswith("/")):
+                        error("geo.capture.file", "a .csv path relative to the workspace (.seo/geo-captures.csv)")
+                elif capture["source"] == "sheet":
+                    if not isinstance(capture.get("sheetId"), str) or not capture.get("sheetId"):
+                        error("geo.capture.sheetId", "the spreadsheet id of the capture sheet")
+                    for field in ("sheetName", "promptsSheetName", "account", "url"):
+                        if capture.get(field) is not None and not isinstance(capture.get(field), str):
+                            error(f"geo.capture.{field}", "a string")
 
     # Notification
     channel = need(profile, "notify.channel", str, CHANNELS)

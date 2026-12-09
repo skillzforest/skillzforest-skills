@@ -23,7 +23,7 @@ A run is `prompts × runsPerPrompt` answers per engine: 30 × 3 = 90.
 
 | Engine | Billing | 90 answers |
 |---|---|---|
-| Gemini, Google AI Studio key | a free daily quota of grounded requests on the free tier; beyond it, billed per grounded request | usually free |
+| Gemini, Google AI Studio key | a free daily quota of grounded requests on the free tier; beyond it, billed per grounded request | usually free; some keys get no free grounded quota: every call fails with HTTP 429 while a call without search passes — the owner turns on billing for the key's project (aistudio.google.com, Billing) |
 | OpenAI `gpt-5-mini` | tokens plus a price per web search call | a few dollars |
 | Claude Opus 5.5 | tokens ($4 / $20 per million) plus a price per search; search results are read as input tokens | around ten to twenty-five dollars |
 | Claude Haiku 5.5 | tokens ($0.10 / $0.50 per million) plus a price per search | about one dollar |
@@ -47,17 +47,41 @@ platform.claude.com, API keys (prepaid credit).
 For an engine or an app without an API here (chatgpt.com, Perplexity, AI Mode in Google, claude.ai), the owner asks
 the prompts themselves and records what the app searched:
 
-- **ChatGPT**: the « Search & fan-out capture » Chrome extension by Résoneo, or the browser's developer tools
-  (Network tab, the conversation request: the search queries are in its metadata).
+- **ChatGPT**: the « Search & fan-out capture » Chrome extension by Résoneo
+  (https://chromewebstore.google.com/detail/hlpghnnocnclmnkhmoacpoejpebfeifm; notes:
+  https://think.resoneo.com/scrap-chatgpt-plugin/), or the browser's developer tools (Network tab, the
+  conversation request: the search queries are in its metadata). A new conversation for each attempt. Some ChatGPT
+  models no longer show their text searches (Résoneo's notes): when an answer has none, say which model it was.
 - **Perplexity**: the « Steps » of the answer list its searches.
 - **claude.ai**: unfold the web search block of the answer: each search is shown.
 - **Gemini app**: Résoneo's extension. AI Overviews and AI Mode do not show their searches.
 
-They fill a CSV with columns `engine` (e.g. `chatgpt-manual`, `perplexity-manual`), `prompt_id` (or the exact
-`prompt`), `query`, and optionally `attempt` (1, 2, 3…) and `url` (a cited page, one per line, query empty), then:
+They fill rows with columns `date` (the day of the capture, `YYYY-MM-DD` or `DD/MM/YYYY`), `engine` (e.g.
+`chatgpt-manual`, `perplexity-manual`), `prompt_id` (or the exact `prompt`), `attempt` (1, 2, 3…), `query`, and
+`url` (a cited page, one per line, query empty). `templates/manual-capture.example.csv` shows the format. When the
+extension exports its own file, map its columns to these (the prompt's text matches its id).
+
+### Where the captures arrive (`geo.capture`)
+
+The owner captures week after week into one **inbox**, never into a run folder:
+
+- **`local`**: a CSV in the workspace, `geo.capture.file` (default `.seo/geo-captures.csv`). Create it with
+  `python3 scripts/fanout.py capture-template --out .seo/geo-captures.csv`; the owner adds rows (a spreadsheet app
+  or a text editor) and it is committed with the runs.
+- **`sheet`**: a Google Sheet the owner fills from any device, `geo.capture.sheetId`, through the Google Sheets
+  connector (`../skf-seo-profile/references/connectors.md`). Create it once, when the owner says yes:
+  `GOOGLESHEETS_CREATE_GOOGLE_SHEET1` (`title`: `<site.name> — captures GEO`), then `GOOGLESHEETS_VALUES_UPDATE`
+  for the header of the tab `Captures` (`date, engine, prompt_id, attempt, query, url`) and of the tab `Questions`
+  (`id, lang, intent, prompt`, then one row per prompt of `prompts.csv`); keep its id, tabs and link in
+  `geo.capture`. The sheet stays private to the owner: never share it by public link.
+
+At a run, read the inbox (`GOOGLESHEETS_VALUES_GET` on `Captures!A:F` for a sheet, saved as
+`<run dir>/inbox.csv`), then import the rows captured since the previous run:
 
 ```bash
-python3 scripts/fanout.py import --file capture.csv --dir <run dir> --site <domain>
+python3 scripts/fanout.py import --file <inbox csv> --dir <run dir> --site <domain> --since <geo.lastRun + 1 day>
 ```
 
-`templates/manual-capture.example.csv` shows the format. Imported answers count like the others in `summarize`.
+The rows imported are copied to `<run dir>/capture.csv` (the run keeps what it used); an answer already imported
+is never imported twice; rows without a date are skipped with `--since` and reported (`skipped.undated`): ask the
+owner to date them. Imported answers count like the others in `summarize`.

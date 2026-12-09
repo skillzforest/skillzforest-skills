@@ -3,10 +3,10 @@
   "id": "skf-seo-fanout",
   "name": "SEO Fan-out (GEO)",
   "publisher": "SkillzForest",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "category": "marketing",
   "subcategory": "seo-sea",
-  "description": "GEO audit of what AI answer engines really search for: writes the buyer prompts of the site's customers, asks them several times to the engines whose API key is set (Gemini with Google Search grounding, OpenAI web search, Claude web search) or imports a capture made by hand, keeps every fan-out search and cited page in CSV, groups the searches by intent against the site's pages, shows who is cited instead, and writes a report with before/after proposals the owner chooses from; the proposals kept become one ticket per page (GitHub issues, Jira or a Google Sheet) for skf-github-issue-fix or the owner. Re-run, it measures how often the site is cited and what changed.",
+  "description": "GEO audit of what AI answer engines really search for: writes the buyer prompts of the site's customers, asks them several times to the engines whose API key is set (Gemini with Google Search grounding, OpenAI web search, Claude web search) or imports the captures the owner makes by hand (a local CSV or a Google Sheet), keeps every fan-out search and cited page in CSV, groups the searches by intent against the site's pages, shows who is cited instead, and writes a report with before/after proposals the owner chooses from; the proposals kept become one ticket per page (GitHub issues, Jira or a Google Sheet) for skf-github-issue-fix or the owner. Re-run every week, every month or on demand, it measures how often the site is cited and what changed, run after run.",
   "compatibility": {
     "claude-code": "native",
     "claude-ai": "unknown",

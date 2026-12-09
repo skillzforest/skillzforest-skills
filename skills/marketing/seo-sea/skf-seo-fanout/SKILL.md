@@ -1,6 +1,6 @@
 ---
 name: skf-seo-fanout
-description: "GEO audit of what AI answer engines really search for — writes the buyer prompts a site's customers ask ChatGPT, Gemini, Claude or Perplexity, asks them to the engines whose API key is set (Gemini with Google Search grounding, OpenAI web search, Claude web search) several times each, captures every search query the engine fans out to and every page it cites, or imports a capture made by hand with a browser extension, all in CSV; groups the fan-out queries by intent, compares them with the site's pages, shows who gets cited instead, and writes a report with before/after text proposals for the owner to choose from; then opens one ticket per page to change (GitHub issues, Jira or a Google Sheet) for skf-github-issue-fix or the owner. Re-run, it measures what changed. Use it whenever someone wants to optimize for AI search (GEO, AEO, LLMO), understand query fan-out, see what ChatGPT, Gemini or Claude search for and cite, find why AI answers cite competitors, adapt site wording to AI answers, or runs /skf-seo-fanout."
+description: "GEO audit of what AI answer engines really search for — writes the buyer prompts a site's customers ask ChatGPT, Gemini, Claude or Perplexity, asks them to the engines whose API key is set (Gemini with Google Search grounding, OpenAI web search, Claude web search) several times each, captures every search query the engine fans out to and every page it cites, or imports the captures the owner makes by hand with a browser extension, from a local CSV or a Google Sheet, all in CSV; groups the fan-out queries by intent, compares them with the site's pages, shows who gets cited instead, and writes a report with before/after text proposals for the owner to choose from; then opens one ticket per page to change (GitHub issues, Jira or a Google Sheet) for skf-github-issue-fix or the owner. Re-run every week, every month or on demand, it measures what changed and how often the site is cited, run after run. Use it whenever someone wants to optimize for AI search (GEO, AEO, LLMO), understand query fan-out, see what ChatGPT, Gemini or Claude search for and cite, find why AI answers cite competitors, adapt site wording to AI answers, or runs /skf-seo-fanout."
 ---
 
 # SEO fan-out (GEO)
@@ -15,9 +15,9 @@ questions the site's buyers ask, shows which the site answers and which it does 
 precise changes the owner chooses.
 
 ```text
-skf-seo-fanout  1. engines ─ 2. prompts ◀ owner validates ─ 3. capture (CSV) ─ 4. analysis ─ 5. report ◀ owner chooses
-                6. tickets → skf-github-issue-fix (pull request ◀ owner reviews) or the owner (CMS)
-                re-run in 4 to 6 weeks → 7. what changed
+skf-seo-fanout  1. engines ─ 2. prompts ◀ owner validates ─ 3. capture (API, or the owner's inbox: CSV or Google Sheet)
+                ─ 4. analysis ─ 5. report ◀ owner chooses ─ 6. tickets → skf-github-issue-fix (pull request ◀ owner
+                reviews) or the owner (CMS) ─ 7. what changed, at geo.cadence: every week, every month or on demand
 ```
 
 Everything about the site is in `.seo/profile.json` (`../skf-seo-profile/references/profile.md`); no profile → run
@@ -54,6 +54,11 @@ Write the report, tickets and messages in `style.reportLanguage`; prompts and pr
    Claude-like fan-outs (paid). Tell them where to set it (`engines.md`, Where keys go). Meanwhile, or for an engine
    without a key, the **manual capture** (`engines.md`, Manual capture) is always possible.
 3. Keep the engines chosen in the profile's `geo.engines` (`profile.md`, section `geo`).
+4. Manual captures: ask where the owner wants to fill them — `local` (a CSV in the workspace) or `sheet` (a Google
+   Sheet, the easier choice to fill from anywhere) — and set it up (`engines.md`, Where the captures arrive): create
+   the inbox, put the prompts to ask in it (the sheet's `Questions` tab, or the list in your answer), give the
+   extension's link. Keep the choice in `geo.capture`.
+5. Ask how often to measure (`geo.cadence`): `weekly`, `monthly` or `on-demand`.
 
 ## 2. Prompts (the owner validates)
 
@@ -82,8 +87,11 @@ python3 scripts/fanout.py run  --prompts <dir>/prompts.csv --dir <dir> --site <s
 ```
 
 A run can be stopped and started again: answers already captured are skipped. A bad key or an unknown model stops
-that engine only (`stoppedEngines`): say so. Manual captures: `fanout.py import --file capture.csv --dir <dir>
---site <domain>` (`engines.md`). Then:
+that engine only (`stoppedEngines`): say so; HTTP 429 on every Gemini call is a key without grounded quota
+(`engines.md`, Costs). Manual captures: read the inbox (`geo.capture`: the local CSV, or the sheet's `Captures`
+tab saved as `<dir>/inbox.csv`) and import the rows since the previous run: `fanout.py import --file <inbox>
+--dir <dir> --site <domain> --since <date>` (`engines.md`, Where the captures arrive). No row since the previous
+run and no engine with a key: say so and stop there, nothing to measure. Then:
 
 ```bash
 python3 scripts/fanout.py summarize --dir <dir> --site <domain>
@@ -127,10 +135,22 @@ Proposals not kept are listed at the end of the report as « non retenues », wi
 
 ## 7. Next run: what changed
 
-Run the skill again 4 to 6 weeks after the changes are online, with the same prompts. Then:
+Run the skill again at `geo.cadence`, with the same prompts and ids:
+
+- **`weekly`**: a short run every week. Capture (API engines, and the inbox rows since the previous run), analyse
+  only what is new, and write a short report: « Évolution », « En bref », the new or changed clusters, and
+  proposals only for a gap not already in an open `geo:` ticket (a gap already ticketed is updated, never doubled).
+  A week is a sample, and engines take more than a week to read a changed page: judge a change on the trend over
+  three runs or more (`fanout.py trend`), never on one week. With API engines only, a scheduled task can do it
+  (`skf-seo-setup`, key as the environment's secret); with manual captures, remind the owner the day before
+  (`notify`) to fill the inbox.
+- **`monthly`** or **`on-demand`**: run again 4 to 6 weeks after the changes are online.
+
+Then, whatever the cadence:
 
 - `python3 scripts/fanout.py compare --old <previous dir> --new <dir>`: how often the site is cited, per engine;
-  searches that appeared or vanished;
+  searches that appeared or vanished; `python3 scripts/fanout.py trend --reports <paths.reports>`: the share of
+  answers citing the site, run after run (the last 8);
 - Search Console, « Generative AI features » report (AI Overviews and AI Mode together): impressions and clicks of
   the changed pages, before and after their change date (Pages tab, filter on the URL) — through
   `sources.searchConsole` when its API returns that report, otherwise ask the owner for a screenshot or an export;
@@ -140,9 +160,9 @@ Add a « Évolution » section at the top of the report, and close `geo:` ticket
 
 ## 8. Wrap up
 
-Update the profile's `geo` block (`lastRun`, engines, prompts count) and validate it
+Update the profile's `geo` block (`lastRun`, engines, prompts count, `cadence`, `capture`) and validate it
 (`../skf-seo-profile/scripts/validate_profile.py`). Commit `<dir>` (CSV, report; not `raw/` when the profile's
 repository is public — it holds full answers) and the profile: mode `repo` on a branch
 `<repo.branchPrefix>fanout-<date>` with a pull request, otherwise on the workspace's base branch. Notify
 (`notify`) and answer in a few lines: engines and answers captured, how often the site is cited per engine, the
-three clusters that matter most, the tickets opened (links), and when to run it again.
+three clusters that matter most, the tickets opened (links), and the date of the next run (`geo.cadence`).

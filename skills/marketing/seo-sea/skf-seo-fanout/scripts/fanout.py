@@ -6,10 +6,12 @@ Usage:
     fanout.py plan      --prompts prompts.csv --engines gemini,openai [--runs 3]
     fanout.py run       --prompts prompts.csv --dir RUN_DIR --site example.com --engines gemini [--runs 3]
                         [--model gemini=gemini-2.5-flash] [--only P01,P02] [--delay 1]
-    fanout.py import    --file capture.csv --dir RUN_DIR --site example.com
+    fanout.py import    --file capture.csv --dir RUN_DIR --site example.com [--since YYYY-MM-DD]
+    fanout.py capture-template --out captures.csv
     fanout.py summarize --dir RUN_DIR --site example.com
     fanout.py check     --dir RUN_DIR
     fanout.py compare   --old OLD_RUN_DIR --new NEW_RUN_DIR
+    fanout.py trend     --reports REPORTS_DIR [--last 8]
 
 Files of a run directory (references/files.md):
     prompts.csv    the prompts asked (copied from --prompts)
@@ -21,7 +23,8 @@ Files of a run directory (references/files.md):
     domains.csv    (summarize) cited domains, the site's own marked
     stats.json     (summarize) per engine: attempts, queries per answer, how often the site is cited
     clusters.csv   written by the agent (references/analysis.md); `check` validates it
-Standard library only. Output on stdout is JSON, except `compare`, which prints Markdown.
+    capture.csv    (import) the manual capture rows this run imported, kept as they were captured
+Standard library only. Output on stdout is JSON, except `compare` and `trend`, which print Markdown.
 """
 
 import argparse
@@ -46,6 +49,7 @@ CITATION_COLUMNS = ["date", "engine", "model", "prompt_id", "attempt", "kind", "
 CLUSTER_COLUMNS = ["cluster_id", "label", "intent", "langs", "queries", "frequency", "engines", "prompts",
                    "coverage", "page", "file", "evidence", "cited_instead", "proposal"]
 COVERAGE = {"covered", "partial", "missing", "out-of-scope"}
+CAPTURE_COLUMNS = ["date", "engine", "prompt_id", "attempt", "query", "url"]
 
 
 # --- CSV helpers ------------------------------------------------------------------------------------------------
@@ -86,6 +90,19 @@ def load_prompts(path):
     if duplicates:
         raise SystemExit(f"{path}: duplicate ids {', '.join(duplicates)}")
     return rows
+
+
+def parse_date(value):
+    """A capture date as ISO (2026-12-09) or as a French spreadsheet writes it (09/12/2026); None when empty."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d/%m/%y", "%Y/%m/%d"):
+        try:
+            return datetime.datetime.strptime(value[:10] if fmt == "%Y-%m-%d" else value, fmt).date().isoformat()
+        except ValueError:
+            continue
+    raise SystemExit(f"capture date {value!r}: expected YYYY-MM-DD or DD/MM/YYYY")
 
 
 def normalize(query):
@@ -195,24 +212,45 @@ def cmd_run(args):
 
 
 def cmd_import(args):
-    """Fan-outs captured by hand (a browser extension, the network tab) for engines without an API here."""
+    """Fan-outs captured by hand (a browser extension, the network tab) for engines without an API here.
+
+    The file is either a capture of this run or the site's capture inbox (a local CSV, or the rows of the Google
+    Sheet saved as CSV), which grows every week: --since keeps the rows captured on or after a date, and an answer
+    (engine, prompt, attempt, date) already in runs.csv is never imported twice."""
     rows = read_csv(args.file)
     if not rows or not {"engine", "query"} <= set(rows[0]):
-        raise SystemExit(f"{args.file}: expected columns engine, prompt_id (or prompt), query[, attempt, url]")
+        raise SystemExit(f"{args.file}: expected columns [date,] engine, prompt_id (or prompt), query[, attempt, url]")
+    since = parse_date(args.since) if args.since else None
     prompts = {p["id"]: p for p in read_csv(os.path.join(args.dir, "prompts.csv"))}
     by_text = {p["prompt"].strip().lower(): p for p in prompts.values()}
     today = datetime.date.today().isoformat()
-    fanouts, cites, runs = [], [], {}
+    done = {(r["engine"], r["prompt_id"], r["attempt"], r["date"]) for r in read_csv(os.path.join(args.dir, "runs.csv"))}
+    fanouts, cites, runs, kept = [], [], {}, []
+    skipped = {"beforeSince": 0, "undated": 0, "alreadyImported": 0}
     for row in rows:
+        if not (row.get("query", "").strip() or row.get("url", "").strip()):
+            continue
+        date = parse_date(row.get("date"))
+        if since and not date:
+            skipped["undated"] += 1
+            continue
+        if since and date < since:
+            skipped["beforeSince"] += 1
+            continue
+        date = date or today
         prompt = prompts.get(row.get("prompt_id", "")) or by_text.get(row.get("prompt", "").strip().lower())
         if not prompt:
             raise SystemExit(f"{args.file}: prompt not found in {args.dir}/prompts.csv: "
                              f"{row.get('prompt_id') or row.get('prompt')}")
         engine = row["engine"].strip()
-        attempt = row.get("attempt") or "1"
-        base = {"date": row.get("date") or today, "engine": engine, "model": row.get("model") or "manual",
+        attempt = (row.get("attempt") or "1").strip()
+        if (engine, prompt["id"], attempt, date) in done:
+            skipped["alreadyImported"] += 1
+            continue
+        kept.append({**row, "date": date, "prompt_id": prompt["id"], "attempt": attempt})
+        base = {"date": date, "engine": engine, "model": row.get("model") or "manual",
                 "prompt_id": prompt["id"], "lang": prompt["lang"], "attempt": attempt}
-        key = (engine, prompt["id"], attempt)
+        key = (engine, prompt["id"], attempt, date)
         run = runs.setdefault(key, {**base, "status": "ok", "queries": 0, "citations": 0, "site_cited": 0,
                                     "answer_chars": 0, "error": "manual capture"})
         if row.get("query", "").strip():
@@ -229,7 +267,22 @@ def cmd_import(args):
     append_csv(os.path.join(args.dir, "fanouts.csv"), FANOUT_COLUMNS, fanouts)
     append_csv(os.path.join(args.dir, "citations.csv"), CITATION_COLUMNS, cites)
     append_csv(os.path.join(args.dir, "runs.csv"), RUN_COLUMNS, list(runs.values()))
-    print(json.dumps({"answers": len(runs), "queries": len(fanouts), "citations": len(cites)}, indent=2))
+    archive = os.path.join(args.dir, "capture.csv")
+    if kept and os.path.abspath(args.file) != os.path.abspath(archive):
+        append_csv(archive, CAPTURE_COLUMNS, kept)
+    result = {"answers": len(runs), "queries": len(fanouts), "citations": len(cites)}
+    if any(skipped.values()):
+        result["skipped"] = {k: v for k, v in skipped.items() if v}
+    print(json.dumps(result, indent=2))
+
+
+def cmd_capture_template(args):
+    """An empty capture file (the local inbox), with the columns the owner fills."""
+    if os.path.exists(args.out):
+        raise SystemExit(f"{args.out}: already exists")
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    write_csv(args.out, CAPTURE_COLUMNS, [])
+    print(json.dumps({"file": args.out, "columns": CAPTURE_COLUMNS}))
 
 
 def summarize(directory, site):
@@ -359,6 +412,27 @@ def cmd_compare(args):
     print("\n".join(lines))
 
 
+def cmd_trend(args):
+    """How often the site is cited, run after run (the weekly view): one row per run directory, one column per engine."""
+    dirs = sorted(d for d in os.listdir(args.reports)
+                  if d.startswith("fanout-") and os.path.isdir(os.path.join(args.reports, d))
+                  and os.path.exists(os.path.join(args.reports, d, "runs.csv")))[-args.last:]
+    if not dirs:
+        raise SystemExit(f"{args.reports}: no fanout-* run with a runs.csv")
+    stats = {d: summarize_or_load(os.path.join(args.reports, d)) for d in dirs}
+    engines = sorted({e for s in stats.values() for e in s.get("engines", {})})
+    lines = ["# Site cited, run after run", "",
+             "| Run | " + " | ".join(engines) + " |", "|---|" + "---|" * len(engines)]
+    for d in dirs:
+        cells = []
+        for e in engines:
+            s = stats[d]["engines"].get(e)
+            cells.append(f"{round(s['siteCitedShare'] * 100)} % ({s['answers']})" if s else "–")
+        lines.append(f"| {d.removeprefix('fanout-')} | " + " | ".join(cells) + " |")
+    lines += ["", "Share of answers citing the site (answers). One run is a sample: read the trend over 3 runs or more."]
+    print("\n".join(lines))
+
+
 def summarize_or_load(directory):
     path = os.path.join(directory, "stats.json")
     if os.path.exists(path):
@@ -389,6 +463,9 @@ def main(argv=None):
     imp.add_argument("--file", required=True)
     imp.add_argument("--dir", required=True)
     imp.add_argument("--site", required=True)
+    imp.add_argument("--since", help="keep the rows captured on or after this date (YYYY-MM-DD)")
+    tmpl = sub.add_parser("capture-template")
+    tmpl.add_argument("--out", required=True)
     summ = sub.add_parser("summarize")
     summ.add_argument("--dir", required=True)
     summ.add_argument("--site", required=True)
@@ -397,9 +474,13 @@ def main(argv=None):
     comp = sub.add_parser("compare")
     comp.add_argument("--old", required=True)
     comp.add_argument("--new", required=True)
+    trend = sub.add_parser("trend")
+    trend.add_argument("--reports", required=True)
+    trend.add_argument("--last", type=int, default=8)
     args = parser.parse_args(argv)
     handler = {"engines": cmd_engines, "plan": cmd_plan, "run": cmd_run, "import": cmd_import,
-               "summarize": cmd_summarize, "check": cmd_check, "compare": cmd_compare}[args.command]
+               "summarize": cmd_summarize, "check": cmd_check, "compare": cmd_compare,
+               "capture-template": cmd_capture_template, "trend": cmd_trend}[args.command]
     return handler(args) or 0
 
 

@@ -6,11 +6,12 @@ compare. The owner reads it to choose, so the proposals come with their before/a
 ```markdown
 # Fan-out IA — <site.name> — <YYYY-MM-DD>
 
-<!-- Only from the second run on -->
+<!-- Only from the second run on. Weekly cadence: this section, « En bref », the new clusters and the new
+proposals only; the rest of the report is the previous run's. -->
 ## Évolution depuis le <previous date>
 | Moteur | Réponses citant le site (avant) | (après) |
 …then the pages changed since, their Search Console « Generative AI features » impressions and clicks before/after,
-the searches that appeared or vanished (fanout.py compare).
+the searches that appeared or vanished (fanout.py compare), and the trend over the last runs (fanout.py trend).
 
 ## En bref
 - <N> prompts × <runs> réponses sur <engines> (+ captures manuelles : …) : <answers> réponses, <unique queries>
