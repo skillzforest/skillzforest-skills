@@ -1,0 +1,62 @@
+Search & fan-out capture · ChatGPT report
+Copied on	09/12/2026 11:28:10
+
+## General information
+User prompt:	Quel CRM pour une marque vendue en grande surface ?
+Generated title:	CRM marque GMS
+Product carousel:	NO
+Images carousel:	NO
+News carousel:	NO
+Map:	NO
+
+## Query fan-out
+gpt-6.1-sol-wm
+1. crm marque grande distribution
+2. crm vente indirecte qr code
+
+## Technical information
+Author:	tool:web
+Model:	gpt-6.1-sol-wm
+Requested experience:	work (pro streaming)
+Plan type:	plus (paid)
+Turn use case:	text
+More-only links:	2 / 4 (50.0%)
+Thinking duration:	5s
+Search turns:	1
+
+## Global statistics
+Unique domains:	3
+Unique URLs:	4
+
+## Thinking summaries
+Step 1: ⁨Recherche effectuée sur⁩ ⁨4⁩ sites web
+
+## Listed, promoted, cited: this answer
+Links listed in the Sources panel.
+side panel	4
+under « More »	4
+top section	2
+lead citation	1
+opened & read	0
+Result nature	Panel	Top	Lead	Opened	Promotion
+web search	4	2	1	0	top 50%
+
+## Top domains
+Domain	Type	Number of URLs
+smartqonsumer.com	citations (sidebar top), more (sidebar)	1
+acme-crm.com	citations (sidebar top), more (sidebar)	2
+youtube.com	more (sidebar)	1
+
+## Top URLs
+Rank	URL	Type	Title	Snippet	Link type	Domain	Ref
+#1	https://www.smartqonsumer.com/	search	SmartQonsumer, le CRM	Un QR code sur le produit…	citations (sidebar top), more (sidebar), footnote (strip)	smartqonsumer.com	search#0
+#2	https://acme-crm.com/gms/	search, labrador	Acme CRM GMS	Acme…	citations (sidebar top), more (sidebar)	acme-crm.com	search#1, search#2
+#3	https://acme-crm.com/prix/	labrador	Prix Acme	Tarifs…	more (sidebar)	acme-crm.com
+#4	https://www.youtube.com/watch?v=1	labrador	Démo	Vidéo…	more (sidebar)	youtube.com
+
+## Brand mentions
+Count	Brand	Type	Passages
+
+## Response text
+Deux options : **SmartQonsumer** ([site](https://www.smartqonsumer.com/)) et Acme-CRM [genui: {"citation":{"refs":["turn1search0"]}}].
+Acme-CRM vise surtout les revendeurs.

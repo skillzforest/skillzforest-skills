@@ -18,6 +18,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import engines as eng  # noqa: E402
 import fanout  # noqa: E402
 import pages  # noqa: E402
+import resoneo  # noqa: E402
+
+REPORT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "resoneo-report.txt")
 
 GEMINI_MODELS = {"models": [
     {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
@@ -295,6 +298,70 @@ class Captures(unittest.TestCase):
         self.assertIn("| 2026-12-07 | 0 % (1) |", md)
         self.assertIn("| 2026-12-14 | 100 % (1) |", md)
         self.assertLess(md.index("2026-12-07"), md.index("2026-12-14"))
+
+
+class Resoneo(unittest.TestCase):
+    """Answers exported with Résoneo's « Search & fan-out capture » extension (« Copy all data »)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        with open(os.path.join(self.dir, "prompts.csv"), "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(fanout.PROMPT_COLUMNS)
+            writer.writerow(["P01", "fr", "discovery", "Quel CRM pour une marque vendue en grande surface ?", "profile"])
+
+    def test_parse_reads_every_section(self):
+        with open(REPORT, encoding="utf-8") as handle:
+            data = resoneo.parse(handle.read())
+        self.assertEqual((data["engine"], data["date"], data["model"]), ("chatgpt-app", "2026-12-09", "gpt-6.1-sol-wm"))
+        self.assertEqual(data["queries"], ["crm marque grande distribution", "crm vente indirecte qr code"])
+        self.assertEqual(data["funnel"], {"panel": 4, "more": 4, "top": 2, "lead": 1, "opened": 0, "more_only": 2})
+        self.assertEqual(len(data["urls"]), 4)
+        self.assertEqual(data["urls"][2]["refs"], [])  # a row without its last (Ref) cell
+        self.assertEqual((data["urls"][0]["top"], data["urls"][0]["footnote"], data["urls"][3]["more"]), (1, 1, 1))
+        self.assertEqual(data["natures"][0]["nature"], "web search")
+        self.assertNotIn("\u2068", data["thinking_steps"][0])
+        self.assertEqual(data["inline_links"], ["https://www.smartqonsumer.com/"])
+        self.assertNotIn("genui", resoneo.clean(data["response"]))
+        with self.assertRaises(ValueError):
+            resoneo.parse("Some other text")
+
+    def test_import_answers_and_never_twice(self):
+        args = ("import-resoneo", "--file", REPORT, "--dir", self.dir, "--site", "smartqonsumer.com",
+                "--brand", "SmartQonsumer,Smart Qonsumer")
+        _, out = run_cli(*args)
+        self.assertEqual(json.loads(out), {"answers": 1, "queries": 2, "links": 4})
+        answer = fanout.read_csv(os.path.join(self.dir, "answers.csv"))[0]
+        self.assertEqual((answer["prompt_id"], answer["site_listed"], answer["site_top"], answer["site_inline"]),
+                         ("P01", "1", "1", "1"))
+        self.assertEqual((answer["site_named"], answer["brands"]), ("1", "Acme-CRM:2"))
+        run = fanout.read_csv(os.path.join(self.dir, "runs.csv"))[0]
+        self.assertEqual((run["queries"], run["citations"], run["site_cited"]), ("2", "4", "1"))
+        kinds = [c["kind"] for c in fanout.read_csv(os.path.join(self.dir, "citations.csv"))]
+        self.assertEqual(kinds, ["cited", "cited", "listed", "listed"])
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "answers", "chatgpt-app-P01-1.md")))
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "raw", "chatgpt-app-P01-1.txt")))
+
+        _, out = run_cli(*args)
+        self.assertEqual(json.loads(out)["skipped"][0]["reason"], "already imported")
+        stats = fanout.summarize(self.dir, "smartqonsumer.com")
+        self.assertEqual(stats["captures"]["siteCited"], 1)
+        self.assertEqual(stats["captures"]["funnel"]["panel"], 4)
+
+    def test_unknown_prompt_becomes_adhoc_and_sheet_prints(self):
+        other = os.path.join(self.dir, "other.txt")
+        with open(REPORT, encoding="utf-8") as handle:
+            text = handle.read().replace("Quel CRM pour une marque vendue en grande surface ?", "crm vente indirecte")
+        with open(other, "w", encoding="utf-8") as handle:
+            handle.write(text.replace("11:28:10", "11:40:00"))
+        _, out = run_cli("import-resoneo", "--file", REPORT, other, "--dir", self.dir, "--site", "smartqonsumer.com")
+        self.assertEqual(json.loads(out)["adhocPrompts"], [{"id": "X01", "prompt": "crm vente indirecte"}])
+        self.assertEqual([p["id"] for p in fanout.read_csv(os.path.join(self.dir, "prompts.csv"))], ["P01", "X01"])
+        _, md = run_cli("answers", "--dir", self.dir, "--site", "smartqonsumer.com", "--lang", "fr")
+        self.assertIn("## Synthèse (2 réponses)", md)
+        self.assertIn("## X01 · crm vente indirecte", md)
+        self.assertIn("| smartqonsumer.com ← | 2 | 2 | 1 |", md)
+        self.assertIn("- crm marque grande distribution (2)", md)
 
 
 class Pages(unittest.TestCase):

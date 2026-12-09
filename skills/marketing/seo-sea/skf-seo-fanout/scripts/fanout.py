@@ -7,6 +7,9 @@ Usage:
     fanout.py run       --prompts prompts.csv --dir RUN_DIR --site example.com --engines gemini [--runs 3]
                         [--model gemini=gemini-2.5-flash] [--only P01,P02] [--delay 1]
     fanout.py import    --file capture.csv --dir RUN_DIR --site example.com [--since YYYY-MM-DD]
+    fanout.py import-resoneo --file EXPORT.txt|EXPORTS_DIR [...] --dir RUN_DIR --site example.com
+                        [--brand "Example,Ex ample"] [--lang fr]
+    fanout.py answers   --dir RUN_DIR --site example.com [--brand ...] [--prompt P01]
     fanout.py capture-template --out captures.csv
     fanout.py summarize --dir RUN_DIR --site example.com
     fanout.py check     --dir RUN_DIR
@@ -24,6 +27,9 @@ Files of a run directory (references/files.md):
     stats.json     (summarize) per engine: attempts, queries per answer, how often the site is cited
     clusters.csv   written by the agent (references/analysis.md); `check` validates it
     capture.csv    (import) the manual capture rows this run imported, kept as they were captured
+    answers.csv    (import-resoneo) one line per captured answer: model, plan, funnel, the site listed/cited/named
+    links.csv      (import-resoneo) one line per link of the answer's sources panel: rank, title, snippet, link type
+    answers/       (import-resoneo) the answer's text, as the reader saw it (Markdown)
 Standard library only. Output on stdout is JSON, except `compare` and `trend`, which print Markdown.
 """
 
@@ -40,6 +46,7 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import engines as eng  # noqa: E402
+import resoneo  # noqa: E402
 
 PROMPT_COLUMNS = ["id", "lang", "intent", "prompt", "source"]
 RUN_COLUMNS = ["date", "engine", "model", "prompt_id", "lang", "attempt", "status", "queries", "citations",
@@ -50,6 +57,25 @@ CLUSTER_COLUMNS = ["cluster_id", "label", "intent", "langs", "queries", "frequen
                    "coverage", "page", "file", "evidence", "cited_instead", "proposal"]
 COVERAGE = {"covered", "partial", "missing", "out-of-scope"}
 CAPTURE_COLUMNS = ["date", "engine", "prompt_id", "attempt", "query", "url"]
+ANSWER_COLUMNS = ["date", "copied", "engine", "model", "plan", "prompt_id", "attempt", "prompt", "queries", "panel",
+                  "more", "top", "lead", "opened", "more_only", "unique_domains", "unique_urls", "inline",
+                  "site_listed", "site_top", "site_inline", "site_named", "brands", "file"]
+LINK_COLUMNS = ["date", "engine", "model", "prompt_id", "attempt", "rank", "url", "domain", "title", "snippet",
+                "result_types", "link_types", "refs", "top", "footnote", "widget", "more", "inline", "site"]
+
+
+def brand_names(site, brands):
+    """The names the site goes by: --brand values, else the site's domain name (example.com → example)."""
+    names = [b.strip() for value in brands or [] for b in value.split(",") if b.strip()]
+    return names or [(site or "").lower().removeprefix("www.").split(".")[0]]
+
+
+def domain_brand(domain):
+    """The name a domain stands for: ecosystem.hubspot.com → hubspot, impartner.com → impartner."""
+    parts = (domain or "").lower().removeprefix("www.").split(".")
+    if len(parts) >= 3 and parts[-2] in ("co", "com", "org", "net", "gouv"):
+        return parts[-3]
+    return parts[-2] if len(parts) >= 2 else parts[0]
 
 
 # --- CSV helpers ------------------------------------------------------------------------------------------------
@@ -276,6 +302,260 @@ def cmd_import(args):
     print(json.dumps(result, indent=2))
 
 
+GENERIC_HOSTS = {"youtube", "google", "linkedin", "wikipedia", "reddit", "medium", "facebook", "x", "twitter",
+                 "instagram", "github", "quora", "amazon", "apple"}
+
+
+def resoneo_files(paths):
+    files = []
+    for path in paths:
+        if os.path.isdir(path):
+            files += sorted(os.path.join(path, f) for f in os.listdir(path)
+                            if f.lower().endswith((".txt", ".md")) and not f.startswith("."))
+        else:
+            files.append(path)
+    return files
+
+
+def same_url(a, b):
+    def key(url):
+        url = re.sub(r"[?#].*$", "", url.strip().lower())
+        return re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
+    return key(a) == key(b)
+
+
+def cmd_import_resoneo(args):
+    """Answers captured with Résoneo's « Search & fan-out capture » extension (« Copy all data », one .txt per answer).
+
+    Each report gives the fan-out searches, every link of the sources panel with its title, snippet and link type,
+    the funnel (listed → top → lead → opened) and the answer's text. A prompt that is not in prompts.csv is added as
+    an ad-hoc prompt (X01, X02…); a report already imported (same app, prompt and copy time) is skipped."""
+    os.makedirs(os.path.join(args.dir, "raw"), exist_ok=True)
+    os.makedirs(os.path.join(args.dir, "answers"), exist_ok=True)
+    prompts_path = os.path.join(args.dir, "prompts.csv")
+    prompts = read_csv(prompts_path)
+    by_text = {normalize(p["prompt"]): p for p in prompts}
+    answers_path = os.path.join(args.dir, "answers.csv")
+    seen = {(a["engine"], a["copied"], normalize(a["prompt"])) for a in read_csv(answers_path)}
+    attempts = Counter()
+    for r in read_csv(os.path.join(args.dir, "runs.csv")):
+        key = (r["engine"], r["prompt_id"])
+        attempts[key] = max(attempts[key], int(r["attempt"] or 0))
+    names = brand_names(args.site, args.brand)
+    today = datetime.date.today().isoformat()
+    result = {"answers": 0, "queries": 0, "links": 0, "adhocPrompts": [], "skipped": []}
+    for path in resoneo_files(args.file):
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        if not resoneo.is_report(text):
+            result["skipped"].append({"file": path, "reason": "not a Résoneo « Copy all data » report"})
+            continue
+        data = resoneo.parse(text)
+        if not data["prompt"]:
+            result["skipped"].append({"file": path, "reason": "no user prompt in the report"})
+            continue
+        if (data["engine"], data["copied"], normalize(data["prompt"])) in seen:
+            result["skipped"].append({"file": path, "reason": "already imported"})
+            continue
+        seen.add((data["engine"], data["copied"], normalize(data["prompt"])))
+        prompt = by_text.get(normalize(data["prompt"]))
+        if not prompt:
+            number = 1 + max([int(p["id"][1:]) for p in prompts if re.fullmatch(r"X\d+", p["id"])] or [0])
+            prompt = {"id": f"X{number:02d}", "lang": args.lang, "intent": "", "prompt": data["prompt"],
+                      "source": "adhoc"}
+            prompts.append(prompt)
+            by_text[normalize(data["prompt"])] = prompt
+            append_csv(prompts_path, PROMPT_COLUMNS, [prompt])
+            result["adhocPrompts"].append({"id": prompt["id"], "prompt": prompt["prompt"]})
+        attempts[(data["engine"], prompt["id"])] += 1
+        attempt = attempts[(data["engine"], prompt["id"])]
+        date = data["date"] or today
+        name = f"{data['engine']}-{prompt['id']}-{attempt}"
+        with open(os.path.join(args.dir, "raw", name + ".txt"), "w", encoding="utf-8") as handle:
+            handle.write(text)
+        response = resoneo.clean(data["response"])
+        with open(os.path.join(args.dir, "answers", name + ".md"), "w", encoding="utf-8") as handle:
+            handle.write(f"# {data['prompt']}\n\n{data['app']} · {data['model']} · {data['copied']}\n\n{response}\n")
+        model = data["model"] or "manual"
+        base = {"date": date, "engine": data["engine"], "model": model, "prompt_id": prompt["id"],
+                "lang": prompt.get("lang", ""), "attempt": attempt}
+        append_csv(os.path.join(args.dir, "fanouts.csv"), FANOUT_COLUMNS, [
+            {**base, "intent": prompt.get("intent", ""), "position": i, "query": q}
+            for i, q in enumerate(data["queries"], 1)])
+        links = []
+        for u in data["urls"]:
+            inline = int(any(same_url(u["url"], i) for i in data["inline_links"]))
+            links.append({**base, **{k: u[k] for k in ("rank", "url", "domain", "title", "snippet", "top",
+                                                        "footnote", "widget", "more")},
+                          "result_types": "|".join(u["result_types"]), "link_types": "|".join(u["link_types"]),
+                          "refs": "|".join(u["refs"]), "inline": inline,
+                          "site": int(is_site(u["domain"], args.site))})
+        for url in data["inline_links"]:
+            if not any(same_url(url, l["url"]) for l in links):
+                domain = eng.domain_of(url)
+                links.append({**base, "rank": "", "url": url, "domain": domain, "title": "", "snippet": "",
+                              "result_types": "", "link_types": "inline", "refs": "", "top": 0, "footnote": 0,
+                              "widget": 0, "more": 0, "inline": 1, "site": int(is_site(domain, args.site))})
+        append_csv(os.path.join(args.dir, "links.csv"), LINK_COLUMNS, links)
+        append_csv(os.path.join(args.dir, "citations.csv"), CITATION_COLUMNS, [
+            {**base, "kind": "cited" if (l["top"] or l["footnote"] or l["inline"]) else "listed", "url": l["url"],
+             "domain": l["domain"], "title": l["title"], "site": l["site"]} for l in links])
+        site_top = int(any(l["site"] and (l["top"] or l["footnote"]) for l in links))
+        site_inline = int(any(l["site"] and l["inline"] for l in links))
+        named = resoneo.mentions(response, names)
+        others = sorted({domain_brand(l["domain"]) for l in links if not l["site"]} - GENERIC_HOSTS - set(
+            n.lower() for n in names))
+        brands = resoneo.mentions(response, others)
+        funnel = data["funnel"]
+        append_csv(answers_path, ANSWER_COLUMNS, [{
+            **base, "copied": data["copied"], "plan": data["plan"], "prompt": data["prompt"],
+            "queries": len(data["queries"]), **{k: funnel.get(k) if funnel.get(k) is not None else "" for k in
+                                                ("panel", "more", "top", "lead", "opened", "more_only")},
+            "unique_domains": data["unique_domains"] or "", "unique_urls": data["unique_urls"] or "",
+            "inline": len(data["inline_links"]), "site_listed": int(any(l["site"] for l in links)),
+            "site_top": site_top, "site_inline": site_inline, "site_named": sum(n[1] for n in named),
+            "brands": "|".join(f"{b[0]}:{b[1]}" for b in brands), "file": f"answers/{name}.md"}])
+        append_csv(os.path.join(args.dir, "runs.csv"), RUN_COLUMNS, [{
+            **base, "status": "ok", "queries": len(data["queries"]), "citations": len(links),
+            "site_cited": int(site_top or site_inline), "answer_chars": len(response), "error": "resoneo export"}])
+        result["answers"] += 1
+        result["queries"] += len(data["queries"])
+        result["links"] += len(links)
+    if not result["adhocPrompts"]:
+        del result["adhocPrompts"]
+    if not result["skipped"]:
+        del result["skipped"]
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result["answers"] or "skipped" not in result else 1
+
+
+LABELS = {
+    "en": {"title": "Captured answers", "answers": "answers", "site": "The site", "listed": "listed",
+           "top": "top", "cited": "cited", "named": "named in the text", "yes": "yes", "no": "no",
+           "searches": "Fan-out searches", "none": "none captured", "funnel": "Funnel", "panel": "sources panel",
+           "lead": "lead citation", "opened": "opened", "more_only": "never leave « More »",
+           "nature": "By result nature", "domains": "Top domains", "urls": "URLs", "sources": "Cited sources",
+           "all_links": "All links", "brands": "Brands named in the answer", "text": "Answer text",
+           "prompt": "Prompt", "engine": "Engine", "summary": "Summary", "rank": "#", "domain": "Domain",
+           "page": "Page", "link": "Link type", "in_answers": "answers"},
+    "fr": {"title": "Réponses capturées", "answers": "réponses", "site": "Le site", "listed": "listé",
+           "top": "en haut", "cited": "cité", "named": "nommé dans le texte", "yes": "oui", "no": "non",
+           "searches": "Recherches lancées (fan-out)", "none": "aucune capturée", "funnel": "Entonnoir",
+           "panel": "panneau des sources", "lead": "source principale", "opened": "ouvertes",
+           "more_only": "jamais sorties de « More »", "nature": "Par nature de résultat",
+           "domains": "Domaines les plus présents", "urls": "URL", "sources": "Sources citées",
+           "all_links": "Tous les liens", "brands": "Marques nommées dans la réponse", "text": "Texte de la réponse",
+           "prompt": "Question", "engine": "Moteur", "summary": "Synthèse", "rank": "#", "domain": "Domaine",
+           "page": "Page", "link": "Type de lien", "in_answers": "réponses"},
+}
+
+
+def pct(part, whole):
+    return f"{round(100 * part / whole)} %" if whole else "–"
+
+
+def num(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def cmd_answers(args):
+    """The captured answers as Markdown: a summary across answers, then one sheet per answer (Résoneo-style)."""
+    answers = read_csv(os.path.join(args.dir, "answers.csv"))
+    if args.prompt:
+        answers = [a for a in answers if a["prompt_id"] in args.prompt.split(",")]
+    if not answers:
+        raise SystemExit(f"{args.dir}: no answers.csv rows (import Résoneo exports with import-resoneo first)")
+    t = LABELS.get(args.lang, LABELS["en"])
+    links = read_csv(os.path.join(args.dir, "links.csv"))
+    fanouts = read_csv(os.path.join(args.dir, "fanouts.csv"))
+    site = (args.site or "").removeprefix("www.")
+
+    def key(row):
+        return row["engine"], row["prompt_id"], str(row["attempt"])
+
+    def flag(value):
+        return t["yes"] if num(value) else t["no"]
+
+    n = len(answers)
+    lines = [f"# {t['title']} · {os.path.basename(os.path.normpath(args.dir))}", ""]
+    if n > 1 or args.summary_only:
+        total = {k: sum(num(a[k]) for a in answers) for k in ("panel", "top", "lead", "opened", "more_only")}
+        lines += [f"## {t['summary']} ({n} {t['answers']})", "",
+                  f"**{site}** : {t['listed']} {sum(num(a['site_listed']) for a in answers)}/{n} · "
+                  f"{t['top']} {sum(num(a['site_top']) for a in answers)}/{n} · "
+                  f"{t['cited']} {sum(num(a['site_inline']) or num(a['site_top']) for a in answers)}/{n} · "
+                  f"{t['named']} {sum(1 for a in answers if num(a['site_named']))}/{n}", "",
+                  f"{t['funnel']} : {t['panel']} {total['panel']} → {t['top']} {total['top']} "
+                  f"({pct(total['top'], total['panel'])}) → {t['lead']} {total['lead']} "
+                  f"({pct(total['lead'], total['panel'])}) → {t['opened']} {total['opened']} · "
+                  f"{t['more_only']} {total['more_only']} ({pct(total['more_only'], total['panel'])})", "",
+                  f"| {t['prompt']} | {t['engine']} | {t['searches']} | {t['panel']} | {t['top']} | {site} | "
+                  f"{t['brands']} |", "|---|---|---|---|---|---|---|"]
+        for a in answers:
+            mark = (t["cited"] if num(a["site_top"]) or num(a["site_inline"]) else
+                    t["listed"] if num(a["site_listed"]) else "–")
+            if num(a["site_named"]):
+                mark += f" · {t['named']}"
+            brands = ", ".join(b.replace(":", " (") + ")" for b in a["brands"].split("|") if b) or "–"
+            lines.append(f"| {a['prompt_id']} · {a['prompt'][:60]} | {a['engine']} {a['model']} | {a['queries']} | "
+                         f"{a['panel']} | {a['top']} | {mark} | {brands} |")
+        doms = {}
+        for l in links:
+            if not any(key(l) == key(a) for a in answers):
+                continue
+            d = doms.setdefault(l["domain"], {"answers": set(), "cited": set(), "urls": set()})
+            d["answers"].add(key(l))
+            d["urls"].add(l["url"])
+            if num(l["top"]) or num(l["inline"]) or num(l["footnote"]):
+                d["cited"].add(key(l))
+        lines += ["", f"### {t['domains']}", "", f"| {t['domain']} | {t['in_answers']} | {t['cited']} | "
+                  f"{t['urls']} |", "|---|---|---|---|"]
+        for domain, d in sorted(doms.items(), key=lambda x: (-len(x[1]["answers"]), -len(x[1]["cited"]),
+                                                              -len(x[1]["urls"]), x[0]))[:15]:
+            mark = " ←" if is_site(domain, site) else ""
+            lines.append(f"| {domain}{mark} | {len(d['answers'])} | {len(d['cited'])} | {len(d['urls'])} |")
+        queries = Counter(f["query"] for f in fanouts if any(key(f) == key(a) for a in answers))
+        lines += ["", f"### {t['searches']}", ""]
+        lines += [f"- {q} ({c})" for q, c in queries.most_common(30)] or [f"- {t['none']}"]
+        lines.append("")
+    if args.summary_only:
+        print("\n".join(lines))
+        return 0
+    for a in answers:
+        mine = [l for l in links if key(l) == key(a)]
+        queries = [f["query"] for f in fanouts if key(f) == key(a)]
+        panel = num(a["panel"])
+        lines += [f"## {a['prompt_id']} · {a['prompt']}", "",
+                  f"{a['engine']} · {a['model']} · {a['plan']} · {a['copied'] or a['date']}", "",
+                  f"**{site}** : {t['listed']} {flag(a['site_listed'])} · {t['top']} {flag(a['site_top'])} · "
+                  f"{t['cited']} {flag(num(a['site_inline']) or num(a['site_top']))} · "
+                  f"{t['named']} {flag(a['site_named'])}", "",
+                  f"**{t['searches']}** ({len(queries)}) : " + ("; ".join(f"« {q} »" for q in queries)
+                                                                   or t["none"]), "",
+                  f"**{t['funnel']}** : {t['panel']} {a['panel']} → {t['top']} {a['top']} ({pct(num(a['top']), panel)})"
+                  f" → {t['lead']} {a['lead']} ({pct(num(a['lead']), panel)}) → {t['opened']} {a['opened']} · "
+                  f"{t['more_only']} {a['more_only']} ({pct(num(a['more_only']), panel)})", ""]
+        cited = [l for l in mine if num(l["top"]) or num(l["inline"]) or num(l["footnote"])]
+        if cited:
+            lines += [f"**{t['sources']}**", "", f"| {t['rank']} | {t['page']} | {t['domain']} | {t['link']} |",
+                      "|---|---|---|---|"]
+            for l in cited:
+                kinds = l["link_types"].replace("|", ", ") + (", inline" if num(l["inline"]) and
+                                                             "inline" not in l["link_types"] else "")
+                title = (l["title"] or l["url"]).replace("|", "/")
+                lines.append(f"| {l['rank']} | [{title}]({l['url']}) | {l['domain']} | {kinds} |")
+            lines.append("")
+        doms = Counter(l["domain"] for l in mine)
+        lines += [f"**{t['domains']}** : " + ", ".join(f"{d} ({c})" for d, c in doms.most_common(8)), ""]
+        brands = ", ".join(b.replace(":", " (") + ")" for b in a["brands"].split("|") if b)
+        lines += [f"**{t['brands']}** : {brands or '–'}", "", f"{t['text']} : {a['file']}", ""]
+    print("\n".join(lines))
+    return 0
+
+
 def cmd_capture_template(args):
     """An empty capture file (the local inbox), with the columns the owner fills."""
     if os.path.exists(args.out):
@@ -351,6 +631,15 @@ def summarize(directory, site):
               "domains": len(domain_rows), "engines": stats,
               "topQueries": [q["query"] for q in queries[:15]],
               "topDomains": [d["domain"] for d in domain_rows[:10]]}
+    answers = read_csv(os.path.join(directory, "answers.csv"))
+    if answers:
+        result["captures"] = {
+            "answers": len(answers),
+            "siteListed": sum(num(a["site_listed"]) for a in answers),
+            "siteCited": sum(1 for a in answers if num(a["site_top"]) or num(a["site_inline"])),
+            "siteNamed": sum(1 for a in answers if num(a["site_named"])),
+            "funnel": {k: sum(num(a[k]) for a in answers) for k in ("panel", "top", "lead", "opened", "more_only")},
+        }
     with open(os.path.join(directory, "stats.json"), "w", encoding="utf-8") as handle:
         json.dump(result, handle, ensure_ascii=False, indent=2)
     return result
@@ -464,6 +753,18 @@ def main(argv=None):
     imp.add_argument("--dir", required=True)
     imp.add_argument("--site", required=True)
     imp.add_argument("--since", help="keep the rows captured on or after this date (YYYY-MM-DD)")
+    res = sub.add_parser("import-resoneo")
+    res.add_argument("--file", required=True, nargs="+", help="Résoneo « Copy all data » .txt files or folders")
+    res.add_argument("--dir", required=True)
+    res.add_argument("--site", required=True)
+    res.add_argument("--brand", action="append", help="the site's brand names, comma-separated (default: domain)")
+    res.add_argument("--lang", default="fr", help="language of ad-hoc prompts")
+    ans = sub.add_parser("answers")
+    ans.add_argument("--dir", required=True)
+    ans.add_argument("--site", required=True)
+    ans.add_argument("--prompt", help="comma-separated prompt ids")
+    ans.add_argument("--lang", default="en", choices=sorted(LABELS))
+    ans.add_argument("--summary-only", action="store_true")
     tmpl = sub.add_parser("capture-template")
     tmpl.add_argument("--out", required=True)
     summ = sub.add_parser("summarize")
@@ -480,7 +781,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     handler = {"engines": cmd_engines, "plan": cmd_plan, "run": cmd_run, "import": cmd_import,
                "summarize": cmd_summarize, "check": cmd_check, "compare": cmd_compare,
-               "capture-template": cmd_capture_template, "trend": cmd_trend}[args.command]
+               "capture-template": cmd_capture_template, "trend": cmd_trend,
+               "import-resoneo": cmd_import_resoneo, "answers": cmd_answers}[args.command]
     return handler(args) or 0
 
 

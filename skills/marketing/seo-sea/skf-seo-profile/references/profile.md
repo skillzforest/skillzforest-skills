@@ -195,13 +195,15 @@ Written and read by `skf-seo-fanout` (`features: geo`). Absent: its defaults bel
 | `lastRun` | string | Date of the last run (`YYYY-MM-DD`); its files are in `<paths.reports>fanout-<date>/` |
 | `cadence` | string | `weekly` (a short run every week, measured against the previous ones), `monthly` or `on-demand` (default: run again 4 to 6 weeks after the changes are online) |
 | `capture` | object | Optional. Where the owner's manual captures (ChatGPT, Gemini app, Perplexity…) arrive, week after week. Absent: none, the engines with a key only |
-| `capture.source` | string | `local` (a CSV in the workspace), `sheet` (a Google Sheet the owner fills) or `none` |
+| `capture.source` | string | `folder` (Résoneo reports in a workspace folder), `drive` (Résoneo reports in a Google Drive folder), `local` (a CSV in the workspace), `sheet` (a Google Sheet the owner fills) or `none` |
+| `capture.folder` | string | `folder`: path of the reports folder, relative to the workspace (`.seo/geo-captures/`) |
+| `capture.driveFolderId` | string | `drive`: id of the Google Drive folder |
 | `capture.file` | string | `local`: path of the inbox CSV, relative to the workspace (`.seo/geo-captures.csv`) |
 | `capture.sheetId` | string | `sheet`: spreadsheet id (filled by `skf-seo-fanout` when it creates the sheet) |
 | `capture.sheetName` | string | `sheet`: tab of the captures (`Captures`) |
 | `capture.promptsSheetName` | string | `sheet`: tab listing the prompts to ask (`Questions`) |
-| `capture.account` | string | `sheet`: optional connected account alias |
-| `capture.url` | string | `sheet`: link to the sheet, given in every message |
+| `capture.account` | string | `sheet`, `drive`: optional connected account alias |
+| `capture.url` | string | `sheet`, `drive`: link to the sheet or folder, given in every message |
 
 ### `notify` (required)
 

@@ -49,14 +49,19 @@ the prompts themselves and records what the app searched:
 
 - **ChatGPT**: the « Search & fan-out capture » Chrome extension by Résoneo
   (https://chromewebstore.google.com/detail/hlpghnnocnclmnkhmoacpoejpebfeifm; notes:
-  https://think.resoneo.com/scrap-chatgpt-plugin/), or the browser's developer tools (Network tab, the
-  conversation request: the search queries are in its metadata). A new conversation for each attempt. Some ChatGPT
+  https://think.resoneo.com/scrap-chatgpt-plugin/) — the preferred way: after the answer, its « Copy all data »
+  button copies a full report (searches, every link of the sources panel with title, snippet and link type, the
+  listed → top → lead → opened funnel, the answer's text); paste it into a `.txt` file, one per answer, and drop it
+  in the capture folder (below). Or the browser's developer tools (Network tab, the conversation request: the
+  search queries are in its metadata). A new conversation for each attempt, in a **temporary chat** (or with the
+  account's memory off): an account that already talked about the site gets answers biased towards it — an answer
+  that names the site only in its closing question (« comme <site> ? ») is that bias, not a citation. Some ChatGPT
   models no longer show their text searches (Résoneo's notes): when an answer has none, say which model it was.
 - **Perplexity**: the « Steps » of the answer list its searches.
 - **claude.ai**: unfold the web search block of the answer: each search is shown.
 - **Gemini app**: Résoneo's extension. AI Overviews and AI Mode do not show their searches.
 
-They fill rows with columns `date` (the day of the capture, `YYYY-MM-DD` or `DD/MM/YYYY`), `engine` (e.g.
+Without Résoneo's report (other apps, other extensions), they fill rows with columns `date` (the day of the capture, `YYYY-MM-DD` or `DD/MM/YYYY`), `engine` (e.g.
 `chatgpt-manual`, `perplexity-manual`), `prompt_id` (or the exact `prompt`), `attempt` (1, 2, 3…), `query`, and
 `url` (a cited page, one per line, query empty). `templates/manual-capture.example.csv` shows the format. When the
 extension exports its own file, map its columns to these (the prompt's text matches its id).
@@ -65,6 +70,12 @@ extension exports its own file, map its columns to these (the prompt's text matc
 
 The owner captures week after week into one **inbox**, never into a run folder:
 
+- **`folder`** (Résoneo reports, the preferred one): a folder of « Copy all data » `.txt` files, one per answer,
+  `geo.capture.folder` (default `.seo/geo-captures/`), committed with the runs.
+- **`drive`** (Résoneo reports, from any device): a Google Drive folder, `geo.capture.driveFolderId`, through the
+  Google Drive connector; the owner saves each report there as a `.txt` file or a Google Doc. At a run, list the
+  folder's files modified since the previous run and download them (Google Docs exported as plain text) into
+  `<run dir>/inbox/`. Private to the owner: never share it by public link.
 - **`local`**: a CSV in the workspace, `geo.capture.file` (default `.seo/geo-captures.csv`). Create it with
   `python3 scripts/fanout.py capture-template --out .seo/geo-captures.csv`; the owner adds rows (a spreadsheet app
   or a text editor) and it is committed with the runs.
@@ -75,7 +86,19 @@ The owner captures week after week into one **inbox**, never into a run folder:
   (`id, lang, intent, prompt`, then one row per prompt of `prompts.csv`); keep its id, tabs and link in
   `geo.capture`. The sheet stays private to the owner: never share it by public link.
 
-At a run, read the inbox (`GOOGLESHEETS_VALUES_GET` on `Captures!A:F` for a sheet, saved as
+At a run, Résoneo reports (`folder`, `drive`) are imported with:
+
+```bash
+python3 scripts/fanout.py import-resoneo --file <folder or files> --dir <run dir> --site <domain> --brand "<names>"
+python3 scripts/fanout.py answers --dir <run dir> --site <domain> --lang <style.reportLanguage>
+```
+
+`--brand`: the names the site goes by (`site.name` and its `alternateNames`), to find it in the answer's text. A
+report already imported (same app, prompt and copy time) is skipped, so the whole folder can be given every week;
+a prompt not in `prompts.csv` becomes an ad-hoc prompt (`X01`, `X02`…, `source` `adhoc`): show them to the owner,
+who may add them to the list. `answers` prints the summary across answers and one sheet per answer (below).
+
+CSV rows (`local`, `sheet`): read the inbox (`GOOGLESHEETS_VALUES_GET` on `Captures!A:F` for a sheet, saved as
 `<run dir>/inbox.csv`), then import the rows captured since the previous run:
 
 ```bash

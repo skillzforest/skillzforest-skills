@@ -19,9 +19,13 @@ stopped run is started again with the same command.
 | `clusters.csv` | the agent (step 4), checked by `fanout.py check` | cluster of queries |
 | `report.md` | the agent (step 5) | — |
 | `inbox.csv` | the agent, from the capture sheet (`geo.capture.source: sheet`) | row of the sheet's `Captures` tab, as read |
+| `answers.csv` | `fanout.py import-resoneo` | captured answer: `date, copied, engine, model, plan, prompt_id, attempt, prompt, queries, panel, more, top, lead, opened, more_only, unique_domains, unique_urls, inline, site_listed, site_top, site_inline, site_named, brands, file` — the Résoneo funnel, whether the site is listed in the sources panel, in its top section, linked in the text, named in the text (count), and the other brands named (`Name:count`) |
+| `links.csv` | `fanout.py import-resoneo` | link of an answer's sources panel, or linked in its text: `rank, url, domain, title, snippet, result_types, link_types, refs, top, footnote, widget, more, inline, site` |
+| `answers/` | `fanout.py import-resoneo` | the answer's text as the reader saw it (`<engine>-<prompt_id>-<attempt>.md`); `raw/` keeps the report as exported |
 | `capture.csv` | `fanout.py import` | manual capture row this run imported (`date, engine, prompt_id, attempt, query, url`) |
 
-Outside the run folders, the capture **inbox** (`engines.md`, Where the captures arrive): `geo.capture.file`
+In `citations.csv`, an imported Résoneo link is `cited` when it is in the panel's top section, a footnote or linked
+in the text, `listed` when it only sits in the panel (« More »). Outside the run folders, the capture **inbox** (`engines.md`, Where the captures arrive): `geo.capture.file`
 (`.seo/geo-captures.csv`) or the Google Sheet `geo.capture.sheetId`, filled by the owner week after week with the
 columns of `capture.csv`.
 

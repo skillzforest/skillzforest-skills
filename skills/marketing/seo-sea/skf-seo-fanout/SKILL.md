@@ -1,6 +1,6 @@
 ---
 name: skf-seo-fanout
-description: "GEO audit of what AI answer engines really search for — writes the buyer prompts a site's customers ask ChatGPT, Gemini, Claude or Perplexity, asks them to the engines whose API key is set (Gemini with Google Search grounding, OpenAI web search, Claude web search) several times each, captures every search query the engine fans out to and every page it cites, or imports the captures the owner makes by hand with a browser extension, from a local CSV or a Google Sheet, all in CSV; groups the fan-out queries by intent, compares them with the site's pages, shows who gets cited instead, and writes a report with before/after text proposals for the owner to choose from; then opens one ticket per page to change (GitHub issues, Jira or a Google Sheet) for skf-github-issue-fix or the owner. Re-run every week, every month or on demand, it measures what changed and how often the site is cited, run after run. Use it whenever someone wants to optimize for AI search (GEO, AEO, LLMO), understand query fan-out, see what ChatGPT, Gemini or Claude search for and cite, find why AI answers cite competitors, adapt site wording to AI answers, or runs /skf-seo-fanout."
+description: "GEO audit of what AI answer engines really search for — writes the buyer prompts a site's customers ask ChatGPT, Gemini, Claude or Perplexity, asks them to the engines whose API key is set (Gemini with Google Search grounding, OpenAI web search, Claude web search) several times each, captures every search query the engine fans out to and every page it cites, or imports the captures the owner makes by hand with a browser extension, from Résoneo reports dropped in a folder or a Google Drive folder, or from a local CSV or a Google Sheet, all in CSV; groups the fan-out queries by intent, compares them with the site's pages, shows who gets cited instead, and writes a report with before/after text proposals for the owner to choose from; then opens one ticket per page to change (GitHub issues, Jira or a Google Sheet) for skf-github-issue-fix or the owner. Re-run every week, every month or on demand, it measures what changed and how often the site is cited, run after run. Use it whenever someone wants to optimize for AI search (GEO, AEO, LLMO), understand query fan-out, see what ChatGPT, Gemini or Claude search for and cite, find why AI answers cite competitors, adapt site wording to AI answers, or runs /skf-seo-fanout."
 ---
 
 # SEO fan-out (GEO)
@@ -15,7 +15,7 @@ questions the site's buyers ask, shows which the site answers and which it does 
 precise changes the owner chooses.
 
 ```text
-skf-seo-fanout  1. engines ─ 2. prompts ◀ owner validates ─ 3. capture (API, or the owner's inbox: CSV or Google Sheet)
+skf-seo-fanout  1. engines ─ 2. prompts ◀ owner validates ─ 3. capture (API, or the owner's inbox: Résoneo reports, CSV or Google Sheet)
                 ─ 4. analysis ─ 5. report ◀ owner chooses ─ 6. tickets → skf-github-issue-fix (pull request ◀ owner
                 reviews) or the owner (CMS) ─ 7. what changed, at geo.cadence: every week, every month or on demand
 ```
@@ -54,10 +54,11 @@ Write the report, tickets and messages in `style.reportLanguage`; prompts and pr
    Claude-like fan-outs (paid). Tell them where to set it (`engines.md`, Where keys go). Meanwhile, or for an engine
    without a key, the **manual capture** (`engines.md`, Manual capture) is always possible.
 3. Keep the engines chosen in the profile's `geo.engines` (`profile.md`, section `geo`).
-4. Manual captures: ask where the owner wants to fill them — `local` (a CSV in the workspace) or `sheet` (a Google
-   Sheet, the easier choice to fill from anywhere) — and set it up (`engines.md`, Where the captures arrive): create
+4. Manual captures: ask where the owner wants to drop them — `folder` (Résoneo « Copy all data » reports in a
+   workspace folder, the preferred one), `drive` (the same reports in a Google Drive folder), or CSV rows: `local`
+   (a CSV in the workspace) or `sheet` (a Google Sheet) — and set it up (`engines.md`, Where the captures arrive): create
    the inbox, put the prompts to ask in it (the sheet's `Questions` tab, or the list in your answer), give the
-   extension's link. Keep the choice in `geo.capture`.
+   extension's link, and say to capture in a temporary chat. Keep the choice in `geo.capture`.
 5. Ask how often to measure (`geo.cadence`): `weekly`, `monthly` or `on-demand`.
 
 ## 2. Prompts (the owner validates)
@@ -88,7 +89,9 @@ python3 scripts/fanout.py run  --prompts <dir>/prompts.csv --dir <dir> --site <s
 
 A run can be stopped and started again: answers already captured are skipped. A bad key or an unknown model stops
 that engine only (`stoppedEngines`): say so; HTTP 429 on every Gemini call is a key without grounded quota
-(`engines.md`, Costs). Manual captures: read the inbox (`geo.capture`: the local CSV, or the sheet's `Captures`
+(`engines.md`, Costs). Résoneo reports: `fanout.py import-resoneo --file <folder> --dir <dir> --site <domain>
+--brand "<names>"`, then `fanout.py answers --dir <dir> --site <domain> --lang <report language>` for the sheets
+(`engines.md`, Where the captures arrive). CSV rows: read the inbox (`geo.capture`: the local CSV, or the sheet's `Captures`
 tab saved as `<dir>/inbox.csv`) and import the rows since the previous run: `fanout.py import --file <inbox>
 --dir <dir> --site <domain> --since <date>` (`engines.md`, Where the captures arrive). No row since the previous
 run and no engine with a key: say so and stop there, nothing to measure. Then:

@@ -26,7 +26,7 @@ DIGESTS = {"weekly", "every-pass", "none"}
 FEATURES = {"audit", "watch", "pass", "blog", "fix", "geo"}
 GEO_ENGINES = {"gemini", "openai", "anthropic"}
 GEO_CADENCES = {"weekly", "monthly", "on-demand"}
-GEO_CAPTURE_SOURCES = {"none", "local", "sheet"}
+GEO_CAPTURE_SOURCES = {"none", "folder", "drive", "local", "sheet"}
 SUMMARIES = {"monthly", "none"}
 
 errors = []
@@ -270,6 +270,16 @@ def check(profile):
                     if path is not None and (not isinstance(path, str) or not path.endswith(".csv")
                                              or path.startswith("/")):
                         error("geo.capture.file", "a .csv path relative to the workspace (.seo/geo-captures.csv)")
+                elif capture["source"] == "folder":
+                    path = capture.get("folder")
+                    if path is not None and (not isinstance(path, str) or path.startswith("/") or not path):
+                        error("geo.capture.folder", "a folder path relative to the workspace (.seo/geo-captures/)")
+                elif capture["source"] == "drive":
+                    if not isinstance(capture.get("driveFolderId"), str) or not capture.get("driveFolderId"):
+                        error("geo.capture.driveFolderId", "the id of the Google Drive folder of the reports")
+                    for field in ("account", "url"):
+                        if capture.get(field) is not None and not isinstance(capture.get(field), str):
+                            error(f"geo.capture.{field}", "a string")
                 elif capture["source"] == "sheet":
                     if not isinstance(capture.get("sheetId"), str) or not capture.get("sheetId"):
                         error("geo.capture.sheetId", "the spreadsheet id of the capture sheet")

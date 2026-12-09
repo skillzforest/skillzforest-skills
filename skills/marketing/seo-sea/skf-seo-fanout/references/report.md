@@ -19,6 +19,15 @@ the searches that appeared or vanished (fanout.py compare), and the trend over t
 - Le site est cité dans <x %> des réponses Gemini, <y %> OpenAI, <z %> Claude.
 - Les 3 constats qui comptent, en une ligne chacun.
 
+<!-- With Résoneo reports (answers.csv): fanout.py answers prints this part; keep its tables, add one line of
+reading under each sheet. -->
+## Réponse par réponse
+The summary (the site listed / in the top / cited / named, out of N answers; the funnel totals; the table of
+answers; the domains present in most answers; the searches), then one sheet per answer: model and plan, the site's
+four marks, the searches, the funnel (panel → top → lead → opened, the share that never leaves « More »), the cited
+sources (rank, title, domain, link type), the brands named in the text, and one line: what the answer understood
+the question to be, and why the site is or is not there.
+
 ## Ce que les IA cherchent
 | # | Groupe de recherches | Exemples de recherches | Réponses | Moteurs | Le site y répond ? | Page | Cités à la place |
 |---|---|---|---|---|---|---|---|
